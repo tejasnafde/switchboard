@@ -29,6 +29,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,6 +137,16 @@ private fun parseAnswer(data: String?): VisualState? {
 
 @Composable
 fun ChatVisualCard(kind: VisualKind, source: String) {
+    val part = HeldPart(
+        if (kind == VisualKind.MERMAID) "Diagram" else "Chart",
+        HeldPart.fenced(kind.wire, source),
+    )
+    HoldablePart(part) { onHold -> VisualCard(kind, source, onHold) }
+}
+
+@Composable
+private fun VisualCard(kind: VisualKind, source: String, onHold: (() -> Unit)?) {
+    val latestHold by rememberUpdatedState(onHold)
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -242,6 +253,8 @@ fun ChatVisualCard(kind: VisualKind, source: String) {
                             }
                             state = answer
                         }
+                        // The WebView takes the touches over the drawing.
+                        view.setOnLongClickListener { latestHold?.invoke() != null }
                         webView = view
                         view
                     },

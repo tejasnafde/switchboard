@@ -70,6 +70,8 @@ export function allocatePort(): Promise<number> {
   })
 }
 
+const STDERR_DRAIN_MS = 250
+
 export function spawnTunnel(command: string, args: string[], stdin?: string): TunnelProcess {
   log.info('spawn tunnel', { command, args })
   const child = spawn(command, args, { env: childProcessEnv() })
@@ -104,7 +106,19 @@ export function spawnTunnel(command: string, args: string[], stdin?: string): Tu
   return {
     kill: () => child.kill(),
     token: () => token,
-    onExit: (cb) => child.once('exit', cb),
+    // 'exit' can come before the last stderr is read, which holds the reason. A
+    // process that ssh left behind can keep stderr open, so the wait is short.
+    onExit: (cb) =>
+      child.once('exit', () => {
+        if (child.stderr.closed) return cb()
+        const done = () => {
+          clearTimeout(timer)
+          child.stderr.off('close', done)
+          cb()
+        }
+        const timer = setTimeout(done, STDERR_DRAIN_MS)
+        child.stderr.once('close', done)
+      }),
     exitReason: () => {
       const summary = summarizeSshError(stderrTail)
       return summary ? `tunnel closed: ${summary}` : undefined

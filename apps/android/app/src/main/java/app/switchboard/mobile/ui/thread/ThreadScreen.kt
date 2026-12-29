@@ -12,11 +12,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +79,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -329,6 +332,27 @@ fun ThreadScreen(
     var compactionSubmittedAtMs by rememberSaveable(threadId) { mutableStateOf(0L) }
     val presentation = remember(loadState) { ThreadPresenter.present(loadState) }
     val metadata = presentation.metadataOrNull()
+    val latestQuote by rememberUpdatedState(onQuote)
+    val latestAttach by rememberUpdatedState(onImagesSelected)
+    val quoteProvider by rememberUpdatedState(metadata?.provider)
+    val canQuote = onQuote != null
+    val holdActions = remember(threadId, canQuote) {
+        HoldActions(
+            onQuote = if (!canQuote) null else { target, text ->
+                latestQuote?.invoke(
+                    if (target.own) "you" else ThreadChromePolicy.quoteAuthor(quoteProvider),
+                    text,
+                    target.messageId,
+                )
+                composerFocus += 1
+            },
+            onAttach = if (!canQuote) null else { source ->
+                latestAttach(listOf(source))
+                composerFocus += 1
+            },
+            onFork = { forkMessageId = it },
+        )
+    }
     LaunchedEffect(threadId, composer?.error, metadata?.lastTurnAt) {
         if (!compactionAwaitingResult) return@LaunchedEffect
         val turnCompleted = (metadata?.lastTurnAt ?: 0L) > compactionSubmittedAtMs
@@ -561,50 +585,52 @@ fun ThreadScreen(
                     val lastUsageLimitKey = remember(feedRows) {
                         feedRows.firstOrNull { it is ThreadRowPresentation.UsageLimit }?.key
                     }
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag(ThreadTestTags.FEED),
-                        reverseLayout = true,
-                        contentPadding = PaddingValues(top = 12.dp, bottom = 8.dp),
-                    ) {
-                        itemsIndexed(
-                            feedRows,
-                            key = { index, _ -> feedKeys[index] },
-                        ) { _, row ->
-                            if (row == feedRows.lastOrNull()) {
-                                LaunchedEffect(row.key, olderCursor) { onLoadOlder() }
+                    CompositionLocalProvider(LocalHoldActions provides holdActions) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag(ThreadTestTags.FEED),
+                            reverseLayout = true,
+                            contentPadding = PaddingValues(top = 12.dp, bottom = 8.dp),
+                        ) {
+                            itemsIndexed(
+                                feedRows,
+                                key = { index, _ -> feedKeys[index] },
+                            ) { _, row ->
+                                if (row == feedRows.lastOrNull()) {
+                                    LaunchedEffect(row.key, olderCursor) { onLoadOlder() }
+                                }
+                                ThreadRow(
+                                    row = row,
+                                    backendLabel = backendLabel,
+                                    selections = selections,
+                                    onSelectionsChange = { selections = it },
+                                    pendingActions = pendingActions,
+                                    onAction = onAction,
+                                    onImageOpen = { lightboxUrl = it },
+                                    onMessageActions = { messageTarget = it },
+                                    held = held,
+                                    onHeldAction = onHeldAction,
+                                    onHeldResume = onHeldResume,
+                                    onToggleFileGroup = { key ->
+                                        expandedFileGroups = if (key in expandedFileGroups) expandedFileGroups - key else expandedFileGroups + key
+                                    },
+                                    mergeBack = mergeBack,
+                                    onOpenMergeBackEdit = onOpenMergeBackEdit,
+                                    onDiscardMergeBack = onDiscardMergeBack,
+                                    onOpenResultChat = onOpenResultChat,
+                                    nowMs = now,
+                                    onSwitchAgent = switchAgent,
+                                    limitOutlook = limitResume.outlook.takeIf { row.key == lastUsageLimitKey },
+                                    onCancelLimitResume = onCancelLimitResume,
+                                    onFollowUp = { prompt ->
+                                        composer?.let {
+                                            onDraftChange(ThreadPresenter.draftWithFollowUp(it.draft, prompt))
+                                            composerFocus += 1
+                                        }
+                                    },
+                                )
                             }
-                            ThreadRow(
-                                row = row,
-                                backendLabel = backendLabel,
-                                selections = selections,
-                                onSelectionsChange = { selections = it },
-                                pendingActions = pendingActions,
-                                onAction = onAction,
-                                onImageOpen = { lightboxUrl = it },
-                                onMessageActions = { messageTarget = it },
-                                held = held,
-                                onHeldAction = onHeldAction,
-                                onHeldResume = onHeldResume,
-                                onToggleFileGroup = { key ->
-                                    expandedFileGroups = if (key in expandedFileGroups) expandedFileGroups - key else expandedFileGroups + key
-                                },
-                                mergeBack = mergeBack,
-                                onOpenMergeBackEdit = onOpenMergeBackEdit,
-                                onDiscardMergeBack = onDiscardMergeBack,
-                                onOpenResultChat = onOpenResultChat,
-                                nowMs = now,
-                                onSwitchAgent = switchAgent,
-                                limitOutlook = limitResume.outlook.takeIf { row.key == lastUsageLimitKey },
-                                onCancelLimitResume = onCancelLimitResume,
-                                onFollowUp = { prompt ->
-                                    composer?.let {
-                                        onDraftChange(ThreadPresenter.draftWithFollowUp(it.draft, prompt))
-                                        composerFocus += 1
-                                    }
-                                },
-                            )
                         }
                     }
                 }
@@ -643,16 +669,7 @@ fun ThreadScreen(
     messageTarget?.let { target ->
         MessageActionsSheet(
             target = target,
-            onQuote = onQuote?.let { quote ->
-                { text ->
-                    quote(
-                        if (target.own) "you" else ThreadChromePolicy.quoteAuthor(metadata?.provider),
-                        text,
-                        target.messageId,
-                    )
-                    composerFocus += 1
-                }
-            },
+            onQuote = holdActions.onQuote?.let { quote -> { text -> quote(target, text) } },
             onFork = target.messageId?.let { id -> { forkMessageId = id } },
             onDismiss = { messageTarget = null },
         )
@@ -2300,22 +2317,17 @@ private fun UserRow(
     onHeldAction: (String, Boolean) -> Unit = { _, _ -> },
     onHeldResume: (String) -> Unit = {},
 ) {
+    val target = MessageTarget(
+        messageId = item.id.takeIf { it.startsWith("h-") }?.removePrefix("h-"),
+        text = PillBodyPresenter.plainText(item.text, item.pillsMeta),
+        own = true,
+    )
+    val onWhole = { onMessageActions(target) }
+    val hold = rememberMessageHold(target, onWhole)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
-                onClick = {},
-                onLongClickLabel = "Message actions",
-                onLongClick = {
-                    onMessageActions(
-                        MessageTarget(
-                            messageId = item.id.takeIf { it.startsWith("h-") }?.removePrefix("h-"),
-                            text = PillBodyPresenter.plainText(item.text, item.pillsMeta),
-                            own = true,
-                        ),
-                    )
-                },
-            )
+            .wholeMessageHold(hold, onWhole)
             .padding(horizontal = 16.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.End,
     ) {
@@ -2332,19 +2344,32 @@ private fun UserRow(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (item.text.isNotBlank()) {
-                    UserMessageBody(item)
+                    // The bubble has the accent as its background, so accent handles would not show on it.
+                    val onBubble = MaterialTheme.colorScheme.onPrimary
+                    CompositionLocalProvider(
+                        LocalTextSelectionColors provides TextSelectionColors(TextPrimary, onBubble.copy(alpha = 0.35f)),
+                    ) {
+                        SelectableMessage(hold) { UserMessageBody(item) }
+                    }
                 }
                 if (item.images.isNotEmpty()) {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        item.images.forEach { image ->
-                            ThreadHistoryImage(
-                                url = image.url,
-                                name = image.name,
-                                onOpen = { onImageOpen(image.url) },
-                            )
+                        CompositionLocalProvider(LocalMessageHold provides hold) {
+                            item.images.forEach { image ->
+                                HoldablePart(
+                                    HeldPart(image.name ?: "image", imageUrl = image.url),
+                                    onClick = { onImageOpen(image.url) },
+                                ) {
+                                    ThreadHistoryImage(
+                                        url = image.url,
+                                        name = image.name,
+                                        onOpen = { onImageOpen(image.url) }.takeIf { hold == null },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2472,14 +2497,17 @@ private fun UserMessageBody(item: FeedItem.User) {
                     .semantics { contentDescription = "Context: ${pill.label}" },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = pill.label,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = ChipLabel,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 7.dp),
-                )
+                // The body's own text already carries the label, so a selection takes it once.
+                DisableSelection {
+                    Text(
+                        text = pill.label,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = ChipLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 7.dp),
+                    )
+                }
             }
         }
     }
@@ -2489,6 +2517,7 @@ private fun UserMessageBody(item: FeedItem.User) {
         inlineContent = inlineContent,
         color = MaterialTheme.colorScheme.onPrimary,
         style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.selectableWords(),
     )
 }
 
@@ -2496,7 +2525,8 @@ private fun UserMessageBody(item: FeedItem.User) {
 private fun ThreadHistoryImage(
     url: String,
     name: String?,
-    onOpen: () -> Unit,
+    /** Null when a [HoldablePart] around the picture takes the tap. */
+    onOpen: (() -> Unit)?,
 ) {
     val bitmap by rememberThreadImage(url, maxDimension = 512)
     Box(
@@ -2504,7 +2534,7 @@ private fun ThreadHistoryImage(
             .size(180.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(Surface)
-            .clickable(enabled = bitmap != null, onClick = onOpen),
+            .then(if (onOpen == null) Modifier else Modifier.clickable(enabled = bitmap != null, onClick = onOpen)),
         contentAlignment = Alignment.Center,
     ) {
         bitmap?.let {
@@ -2632,23 +2662,20 @@ private fun TextRow(
         val text = AgentDigest.stripDigest(row.source.text, streaming = !row.source.done)
         if (row.kind == ThreadRowKind.ASSISTANT) CodexDirectives.extractFollowUps(text).text else text
     }
+    val target = MessageTarget(
+        messageId = row.source.messageId.takeIf { row.source.id.startsWith("h-") },
+        text = shown,
+        own = false,
+    )
+    val onWhole = {
+        durationVisible = true
+        onMessageActions(target)
+    }
+    val hold = rememberMessageHold(target, onWhole)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
-                onClick = {},
-                onLongClickLabel = "Message actions",
-                onLongClick = {
-                    durationVisible = true
-                    onMessageActions(
-                        MessageTarget(
-                            messageId = row.source.messageId.takeIf { row.source.id.startsWith("h-") },
-                            text = shown,
-                            own = false,
-                        ),
-                    )
-                },
-            )
+            .wholeMessageHold(hold, onWhole)
             .padding(start = 16.dp, end = 16.dp, top = 20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -2665,16 +2692,19 @@ private fun TextRow(
             fontSize = 12.sp,
             letterSpacing = 0.04.em,
         )
-        if (reasoning) {
-            Text(
-                text = row.source.text,
-                style = MaterialTheme.typography.bodyMedium,
-                fontStyle = FontStyle.Italic,
-                maxLines = if (!expanded) 4 else Int.MAX_VALUE,
-                overflow = TextOverflow.Ellipsis,
-            )
-        } else {
-            ThreadRichText(shown)
+        SelectableMessage(hold) {
+            if (reasoning) {
+                Text(
+                    text = row.source.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = FontStyle.Italic,
+                    maxLines = if (!expanded) 4 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.selectableWords(),
+                )
+            } else {
+                ThreadRichText(shown)
+            }
         }
         if (row.followUps.isNotEmpty()) {
             FollowUpChips(row.followUps, onFollowUp)

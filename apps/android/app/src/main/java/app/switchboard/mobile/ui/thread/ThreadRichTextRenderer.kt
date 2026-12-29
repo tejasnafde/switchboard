@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -101,17 +102,20 @@ private fun RichBlocks(blocks: List<RichTextBlock>) {
                     else -> MaterialTheme.typography.titleSmall
                 }.copy(fontWeight = FontWeight.SemiBold),
             )
-            is RichTextBlock.Code -> CodeBlock(block)
+            is RichTextBlock.Code -> HoldablePart(HeldPart.code(block)) { CodeBlock(block) }
             is RichTextBlock.ListItem -> Row(
                 modifier = Modifier.padding(start = (block.depth * 14).dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    block.marker,
-                    color = TextDim,
-                    fontFamily = GeistMono,
-                    modifier = Modifier.width(28.dp),
-                )
+                // A selection over a list takes the points, not a line per bullet.
+                DisableSelection {
+                    Text(
+                        block.marker,
+                        color = TextDim,
+                        fontFamily = GeistMono,
+                        modifier = Modifier.width(28.dp),
+                    )
+                }
                 RichInlineText(block.inlines, modifier = Modifier.weight(1f))
             }
             is RichTextBlock.Quote -> Row {
@@ -138,7 +142,7 @@ private fun RichBlocks(blocks: List<RichTextBlock>) {
                     .height(1.dp)
                     .background(TextDim),
             )
-            is RichTextBlock.Table -> RichTable(block)
+            is RichTextBlock.Table -> HoldablePart(HeldPart.table(block)) { RichTable(block) }
         }
     }
 }
@@ -228,12 +232,11 @@ private fun RichInlineText(
             confirmButton = { TextButton(onClick = { filePath = null }) { Text("OK") } },
         )
     }
-    // Only the links take touches, so a long press on the words reaches the message row.
     BasicText(
         text = annotated,
         style = style.copy(color = style.color.takeUnless { it == Color.Unspecified }
             ?: MaterialTheme.colorScheme.onSurface),
-        modifier = modifier,
+        modifier = modifier.selectableWords(),
     )
 }
 
