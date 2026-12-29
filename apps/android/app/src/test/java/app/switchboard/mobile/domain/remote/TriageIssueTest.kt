@@ -110,7 +110,11 @@ class TriageIssueTest {
         val prepared = TriageIssue.parse(JsonCodec.parse(PREPARED))
         assertEquals(ProviderKind.Claude, TriageIssue.launch(prepared).provider)
 
-        val unknown = TriageIssue.launch(prepared.copy(agentType = "gemini", instanceId = "g", model = "m"))
+        val gemini = TriageIssue.launch(prepared.copy(agentType = "gemini", instanceId = "g", model = "m"))
+        assertEquals(ProviderKind.Gemini, gemini.provider)
+        assertEquals("g", gemini.instanceId)
+
+        val unknown = TriageIssue.launch(prepared.copy(agentType = "acp-command", instanceId = "g", model = "m"))
         assertEquals(ProviderKind.Claude, unknown.provider)
         assertEquals(null, unknown.instanceId)
         assertEquals(null, unknown.modelId)

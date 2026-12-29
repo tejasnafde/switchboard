@@ -24,6 +24,7 @@ import app.switchboard.mobile.domain.remote.ProviderSkill
 import app.switchboard.mobile.domain.remote.ProviderInstance
 import app.switchboard.mobile.domain.remote.ProviderInstanceSwitchRequest
 import app.switchboard.mobile.domain.remote.ProviderInstanceSwitchResult
+import app.switchboard.mobile.domain.remote.ProviderKind
 import app.switchboard.mobile.domain.remote.decodeProviderInstanceSwitch
 import app.switchboard.mobile.domain.remote.RemoteDecoders
 import app.switchboard.mobile.domain.remote.RemoteOutcome
