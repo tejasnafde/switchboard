@@ -135,7 +135,9 @@ export function setPullRequestLinkState(ref: PrRef, state: PrState, observedAt =
         .all(...key, observedAt, state) as { conversation_id: string }[]
     ).map((r) => r.conversation_id)
     // Every live row gets the time, so a refresh that found no change is not repeated at once.
-    db.prepare(`UPDATE conversation_pull_requests SET state = ?, state_at = ? WHERE ${where}`).run(
+    // One read as merged again keeps its first: Usage > Monthly recap counts merges by it.
+    const again = state === 'merged' ? "AND state IS NOT 'merged'" : ''
+    db.prepare(`UPDATE conversation_pull_requests SET state = ?, state_at = ? WHERE ${where} ${again}`).run(
       state,
       observedAt,
       ...key,

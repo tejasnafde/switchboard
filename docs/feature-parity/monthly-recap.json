@@ -34,7 +34,7 @@
     },
     "storageDataMigration": {
       "status": "not_applicable",
-      "reason": "Nothing new is stored and no table changes. The month is counted with SELECT statements only."
+      "reason": "Nothing new is stored and no table changes. The month is counted with SELECT statements. A linked pull request read as merged again now keeps its first merged time in the existing state_at column; times stored before this version can be late."
     },
     "updateRelease": {
       "status": "not_applicable",

@@ -138,10 +138,18 @@ describe('link state', () => {
     linkConversationPullRequest('agent_2', PR, 'manual', 10)
     linkConversationPullRequest('agent_3', PR, 'manual', 10)
     unlinkConversationPullRequest('agent_3', PR, 11)
-    expect(setPullRequestLinkState(PR, 'merged', 50).sort()).toEqual(['agent_1', 'agent_2'])
-    expect(listConversationPullRequests('agent_1')[0]).toMatchObject({ state: 'merged', stateAt: 50 })
-    expect(setPullRequestLinkState(PR, 'merged', 60)).toEqual([])
+    expect(setPullRequestLinkState(PR, 'open', 50).sort()).toEqual(['agent_1', 'agent_2'])
+    expect(listConversationPullRequests('agent_1')[0]).toMatchObject({ state: 'open', stateAt: 50 })
+    expect(setPullRequestLinkState(PR, 'open', 60)).toEqual([])
     expect(listConversationPullRequests('agent_2')[0].stateAt).toBe(60)
+  })
+
+  it('keeps the first time a pull request was seen merged', () => {
+    linkConversationPullRequest('agent_1', PR, 'auto', 10)
+    setPullRequestLinkState(PR, 'open', 20)
+    setPullRequestLinkState(PR, 'merged', 50)
+    setPullRequestLinkState(PR, 'merged', 90)
+    expect(listConversationPullRequests('agent_1')[0]).toMatchObject({ state: 'merged', stateAt: 50 })
   })
 })
 

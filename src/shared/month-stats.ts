@@ -25,7 +25,7 @@ export interface MonthStats {
   models: Record<string, number>
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
   costUsd: number | null
-  /** Set when token counting began inside or after the month: the token numbers start there. */
+  /** Set when token counting began inside or after the month, on the device that began last: some turns before it are missing. */
   tokensSince: number | null
 }
 

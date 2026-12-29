@@ -557,5 +557,5 @@ export function recapSlides(stats: MonthStats, partial: boolean): RecapSlide[] {
 function sinceNote(stats: MonthStats): string {
   if (stats.tokensSince === null) return ''
   const day = new Date(stats.tokensSince).toLocaleDateString('en-US', { day: 'numeric', month: 'long' })
-  return ` Counted from ${day}.`
+  return ` Some turns before ${day} are not counted.`
 }

@@ -132,7 +132,15 @@ try {
     const wide = await slide
       .locator('text')
       .evaluateAll((all) =>
-        all.filter((t) => t.getBBox().x < 0 || t.getBBox().x + t.getBBox().width > 1590).map((t) => t.textContent),
+        all
+          .filter(
+            (t) =>
+              t.getBBox().x < 0 ||
+              t.getBBox().x + t.getBBox().width > 1590 ||
+              t.getBBox().y < 0 ||
+              t.getBBox().y + t.getBBox().height > 900,
+          )
+          .map((t) => t.textContent),
       )
     check(`${key}: no text leaves the slide`, wide.length === 0, wide.join(' | '))
     const clash = await slide.locator('text').evaluateAll((all) => {

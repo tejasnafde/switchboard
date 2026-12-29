@@ -20,13 +20,13 @@ const label = (month: string): string =>
 
 /** One month as a short deck, counted when the tab is opened, on one device or on every connected one. */
 export function MonthRecap({ machineId, reads }: { machineId: string; reads: number }) {
-  const [current] = useState(() => monthOf(Date.now()))
+  const current = monthOf(Date.now())
   const [month, setMonth] = useState(current)
   const [index, setIndex] = useState(0)
   const [stats, setStats] = useState<MonthStats | null>(null)
   const [unread, setUnread] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [saved, setSaved] = useState<string | null>(null)
+  const [saved, setSaved] = useState<{ deck: MonthStats; text: string } | null>(null)
   const box = useRef<HTMLDivElement>(null)
 
   const remotes = useMachineStore((s) => s.remotes)
@@ -42,7 +42,6 @@ export function MonthRecap({ machineId, reads }: { machineId: string; reads: num
     setError(null)
     setUnread([])
     setIndex(0)
-    setSaved(null)
     const machines = ids.split(' ')
     void Promise.allSettled(machines.map((id) => loadMonth(id, month))).then((results) => {
       if (!live) return
@@ -81,15 +80,17 @@ export function MonthRecap({ machineId, reads }: { machineId: string; reads: num
     : []
 
   const save = async () => {
-    if (!box.current) return
+    if (!box.current || !stats) return
+    // Kept with the deck it saved, so a month opened meanwhile does not read as saved.
+    const done = (text: string) => setSaved({ deck: stats, text })
     try {
       const dataUrl = await svgBoxToPng(box.current)
       const result = await window.api.app.saveImage({ suggestedFilename: `switchboard-${month}.png`, dataUrl })
-      if (result.ok) setSaved('Saved.')
-      else if ('error' in result) setSaved(`Could not save: ${result.error}`)
+      if (result.ok) done('Saved.')
+      else if ('error' in result) done(`Could not save: ${result.error}`)
     } catch (err) {
       log.warn('the recap image was not saved', err)
-      setSaved(`Could not save: ${err instanceof Error ? err.message : String(err)}`)
+      done(`Could not save: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 
@@ -146,7 +147,7 @@ export function MonthRecap({ machineId, reads }: { machineId: string; reads: num
               ))}
             </div>
             <span className="text-[12px] text-[var(--text-secondary)] tabular-nums">
-              {(slide.key === 'card' && saved) || `${index + 1} of ${slides.length}`}
+              {(slide.key === 'card' && saved?.deck === stats && saved.text) || `${index + 1} of ${slides.length}`}
             </span>
             {slide.key === 'card' && (
               <Button variant="outline" size="sm" onClick={() => void save()}>
