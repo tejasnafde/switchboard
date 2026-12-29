@@ -17,7 +17,7 @@ class NewSessionDecisionsCatalogFixtureTest {
     @Test
     fun everyCatalogMatchesTheSharedModels() {
         val fixture = loadFixture() as JsonObject
-        NewSessionDecisions.providers.forEach { provider ->
+        NewSessionDecisions.builtIn.forEach { provider ->
             val expected = (fixture.values.getValue(provider.agentType) as JsonArray).values.map {
                 val row = it as JsonObject
                 listOf(row.str("id"), row.str("label"), row.str("tier"))

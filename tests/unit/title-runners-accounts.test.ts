@@ -134,7 +134,12 @@ describe('titleRunners', () => {
       'codex-work': usage('codex-work', 'ok', 80),
       'codex-spare': usage('codex-spare', 'ok', 5),
     }
-    expect(await labels('gpt-6-luna')).toEqual(['gpt-6-luna on codex-spare'])
+    expect(await labels('gpt-6-luna')).toEqual(['gpt-6-luna on codex-spare', 'gpt-6-luna on codex-work'])
+  })
+
+  it('offers the next account after a Default whose sign-in could not be read', async () => {
+    instances = [seededDefault('codex'), account('codex-work', 'codex')]
+    expect(await labels('gpt-6-luna')).toEqual(['gpt-6-luna on codex-default', 'gpt-6-luna on codex-work'])
   })
 
   it('falls back from Claude to Codex in order, and returns nothing when neither can answer', async () => {

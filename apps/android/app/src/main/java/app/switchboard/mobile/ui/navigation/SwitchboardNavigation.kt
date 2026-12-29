@@ -965,6 +965,7 @@ private fun HomeRouteHost(
                         expectedGeneration = lease.scope.generation,
                         snapshotStore = snapshotStore,
                         onConversationSettled = lease.client::onConversationSettled,
+                        onConversationTitled = lease.client::onConversationTitled,
                     )
                 }
                 DisposableEffect(refreshCoordinator) {

@@ -3,6 +3,7 @@
  * window.api subset. One instance per paired backend. Channel names and event
  * types come from src/shared, so this stays in lockstep with the server.
  */
+import { BUILT_IN_ACP_AGENTS } from '../acp-agents'
 import { parseSubagentTree, type SubagentTree } from '../subagent-tree'
 import type {
   ConversationSnoozedEvent,
@@ -699,6 +700,18 @@ export class SwitchboardClient {
    */
   listModels(threadId: string): Promise<ModelOption[] | null> {
     return this.transport.invoke(ProviderChannels.LIST_MODELS, threadId)
+  }
+
+  /** The generic ACP agents (Antigravity, Gemini CLI, ...) whose CLI is on this machine. A failed check counts as missing. */
+  async installedAcpAgents(): Promise<ReadonlySet<string>> {
+    const found = await Promise.all(
+      BUILT_IN_ACP_AGENTS.map(async (agent) =>
+        (await this.transport.invoke<boolean>(ProviderChannels.IS_AVAILABLE, agent).catch(() => false)) === true
+          ? agent
+          : null,
+      ),
+    )
+    return new Set(found.filter((agent) => agent !== null))
   }
 
   /** An instance's live catalog before any session exists (New Session screen). */

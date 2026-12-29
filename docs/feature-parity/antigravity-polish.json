@@ -12,11 +12,11 @@
     },
     "reactNativeIos": {
       "status": "not_applicable",
-      "reason": "The React Native app does not offer Antigravity chats yet (staged as mobile_generic_acp_agents) and has no usage page, so it has no effort picker or usage list for it."
+      "reason": "The React Native app has no usage page or effort control, so nothing here applies to it."
     },
     "nativeAndroid": {
       "status": "not_applicable",
-      "reason": "Native Android does not offer Antigravity chats yet (staged as native_generic_acp_agents) and never reads usage. The catalog rows it may read only gain the optional effortLevels field it already accepts for Claude and Codex."
+      "reason": "Nothing here needed a change in the app when it shipped. The catalog rows it may read only gain the optional effortLevels field it already accepts for Claude and Codex."
     },
     "sharedBackendApi": {
       "status": "implemented",

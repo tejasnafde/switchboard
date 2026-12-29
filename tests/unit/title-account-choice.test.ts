@@ -6,7 +6,7 @@
  * `ok`, so a single-account user or an SSH machine never got a title.
  */
 import { describe, expect, it } from 'vitest'
-import { pickTitleAccount, titleAccountRooms, type TitleAccountCandidate } from '../../src/shared/chat-titles'
+import { orderTitleAccounts, titleAccountRooms, type TitleAccountCandidate } from '../../src/shared/chat-titles'
 
 const reading = (
   status: NonNullable<TitleAccountCandidate['usage']>['status'],
@@ -23,12 +23,12 @@ describe('titleAccountRooms', () => {
       { instanceId: 'unread', usage: null },
     ])
     expect(rooms.map((r) => r.instanceId)).toEqual(['unread'])
-    expect(pickTitleAccount(rooms)).toBe('unread')
+    expect(orderTitleAccounts(rooms)[0]).toBe('unread')
   })
 
   it('picks nothing when the only account is signed out', () => {
     const rooms = titleAccountRooms([{ instanceId: 'a', usage: reading('unauthenticated') }])
-    expect(pickTitleAccount(rooms)).toBeNull()
+    expect(orderTitleAccounts(rooms)).toEqual([])
   })
 
   it('keeps the Default login on any reading but signed out', () => {
@@ -50,6 +50,6 @@ describe('titleAccountRooms', () => {
       { instanceId: 'busy', usage: reading('ok', 95) },
       { instanceId: 'roomy', usage: reading('ok', 20) },
     ])
-    expect(pickTitleAccount(rooms)).toBe('roomy')
+    expect(orderTitleAccounts(rooms)).toEqual(['roomy', 'unread'])
   })
 })

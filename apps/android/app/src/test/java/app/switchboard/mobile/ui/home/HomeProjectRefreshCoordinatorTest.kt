@@ -4,6 +4,7 @@ import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.data.remote.BrowseRemote
 import app.switchboard.mobile.data.remote.BrowseSnapshotSeed
 import app.switchboard.mobile.data.remote.BrowseSnapshotStore
+import app.switchboard.mobile.domain.remote.ChatTitles
 import app.switchboard.mobile.domain.remote.CommandBody
 import app.switchboard.mobile.domain.remote.Conversation
 import app.switchboard.mobile.domain.remote.CreateConversation
@@ -96,6 +97,30 @@ class HomeProjectRefreshCoordinatorTest {
     }
 
     @Test
+    fun `a chat that got its title re-reads the list, a pending one does not`() {
+        val remote = FakeHomeBrowseRemote()
+        var listener: ((ChatTitles.Event) -> Unit)? = null
+        val coordinator = coordinator(
+            remote,
+            FakeHomeSnapshotStore(listOf(project("cached"))),
+            onConversationTitled = {
+                listener = it
+                Cancelable { listener = null }
+            },
+        )
+        coordinator.start()
+        remote.projects.removeFirst()(success(listOf(project("fresh"))))
+
+        listener!!.invoke(ChatTitles.Event("chat", "first words", ChatTitles.Source.Seed, pending = true))
+        assertEquals(0, remote.projects.size)
+        listener!!.invoke(ChatTitles.Event("chat", "A real title", ChatTitles.Source.Auto, pending = false))
+        assertEquals(1, remote.projects.size)
+
+        coordinator.close()
+        assertNull(listener)
+    }
+
+    @Test
     fun `a settle while the first read is out supersedes that read`() {
         val remote = FakeHomeBrowseRemote()
         val snapshots = FakeHomeSnapshotStore(listOf(project("cached")))
@@ -117,6 +142,7 @@ class HomeProjectRefreshCoordinatorTest {
     private fun coordinator(
         remote: FakeHomeBrowseRemote,
         snapshots: FakeHomeSnapshotStore,
+        onConversationTitled: (listener: (ChatTitles.Event) -> Unit) -> Cancelable = { Cancelable {} },
         onConversationSettled: (listener: () -> Unit) -> Cancelable = { Cancelable {} },
     ) = HomeProjectRefreshCoordinator(
         connectionId = "machine",
@@ -126,6 +152,7 @@ class HomeProjectRefreshCoordinatorTest {
         expectedGeneration = 7,
         snapshotStore = snapshots,
         onConversationSettled = onConversationSettled,
+        onConversationTitled = onConversationTitled,
     )
 
     private fun project(name: String, settledAt: Long? = null) = Project(

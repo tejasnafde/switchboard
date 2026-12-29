@@ -5,6 +5,9 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Start a chat on Antigravity or another installed agent from the phone (Android and iOS).** The new-chat screen listed only Claude, Codex and OpenCode. It now also lists Antigravity, Gemini, Vibe, Cline and Copilot when that computer has them.
+- **A signed-out account no longer stops chats from getting a title.** Titles were tried three times on one account, for almost a minute, and then given up. The next signed-in account is now asked at once.
+- **A chat's new title shows in the Android home list as soon as it is written.** The list kept the first words of the message until it was opened again.
 - **A chat says why its account refused a message.** An account at its spend limit gives no reset time, and the chat then showed nothing under your message. It now says the turn was rejected, names the model and says to pick another one.
 - **An agent is no longer stopped the moment its background work ends.** The idle time counted from its last reply, so a long test run used it up and the agent was stopped before it could read the result. A child chat then never reported back. The idle time now starts when the work ends.
 - **Native Android 0.6.1 (versionCode 31).** Test on internal before production promotion.

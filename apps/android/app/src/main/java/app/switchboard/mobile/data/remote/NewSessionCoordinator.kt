@@ -36,6 +36,9 @@ import kotlinx.coroutines.flow.asStateFlow
 interface NewSessionRemote {
     fun listProviderInstances(callback: (RemoteResponse<List<ProviderInstance>>) -> Unit)
 
+    /** Whether [provider]'s CLI is on this computer. Asked for the generic ACP agents only. */
+    fun isAvailable(provider: ProviderKind, callback: (RemoteResponse<Boolean>) -> Unit) = Unit
+
     fun getSetting(key: String, callback: (RemoteResponse<String?>) -> Unit)
 
     /** [key] as it applies to [projectPath]: its override, else the machine value. */
@@ -138,6 +141,8 @@ data class NewSessionState(
     val projectPath: String,
     val projectName: String,
     val provider: ProviderKind = ProviderKind.Claude,
+    /** The generic ACP agents found on this computer. */
+    val installedAgents: Set<ProviderKind> = emptySet(),
     val runtimeMode: RuntimeMode = RuntimeMode.Sandbox,
     val profiles: List<ProviderInstance> = emptyList(),
     val selectedInstanceId: String? = null,
@@ -261,6 +266,16 @@ class NewSessionCoordinator(
                 submitting = true,
             )
             queryWorktree(recovered.creationId)
+        }
+        NewSessionDecisions.generic.forEach { agent ->
+            remote.isAvailable(agent.kind) { response ->
+                synchronized(this) {
+                    if (accepts(response) && (response.outcome as? RemoteOutcome.Success)?.value == true) {
+                        val current = mutableState.value
+                        mutableState.value = current.copy(installedAgents = current.installedAgents + agent.kind)
+                    }
+                }
+            }
         }
         remote.listProviderInstances { response ->
             synchronized(this) {
@@ -935,6 +950,9 @@ class SwitchboardNewSessionRemote(
 ) : NewSessionRemote {
     override fun listProviderInstances(callback: (RemoteResponse<List<ProviderInstance>>) -> Unit) =
         client.listProviderInstances(callback).let { Unit }
+
+    override fun isAvailable(provider: ProviderKind, callback: (RemoteResponse<Boolean>) -> Unit) =
+        client.isAvailable(provider, callback).let { Unit }
 
     override fun getSetting(key: String, callback: (RemoteResponse<String?>) -> Unit) =
         client.getSetting(key, callback = callback).let { Unit }

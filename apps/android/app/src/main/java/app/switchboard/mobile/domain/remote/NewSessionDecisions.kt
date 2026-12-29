@@ -21,11 +21,24 @@ data class NewSessionSelection(
 )
 
 object NewSessionDecisions {
-    val providers = listOf(
+    /** The agents every computer offers. */
+    val builtIn = listOf(
         ProviderOption(ProviderKind.Claude, "Claude Code", "claude-code"),
         ProviderOption(ProviderKind.Codex, "Codex", "codex"),
         ProviderOption(ProviderKind.OpenCode, "OpenCode", "opencode"),
     )
+
+    /** Offered only where their CLI is installed. A local command starts from an account made on the desktop. */
+    val generic = ProviderKind.entries
+        .filter { AcpAgents.isGeneric(it.wire) && it != ProviderKind.AcpCommand }
+        .map { ProviderOption(it, AcpAgents.label(it.wire) ?: it.wire, it.wire) }
+
+    /** Every agent a new chat can start with. */
+    val providers = builtIn + generic
+
+    /** What this computer offers, plus the agent already picked. */
+    fun offered(installed: Set<ProviderKind>, current: ProviderKind): List<ProviderOption> =
+        builtIn + generic.filter { it.kind in installed || it.kind == current }
 
     // A copy of src/shared/models.ts; NewSessionDecisionsCatalogFixtureTest checks it
     // against tests/fixtures/model-catalog.json.
@@ -70,8 +83,8 @@ object NewSessionDecisions {
         instances: List<ProviderInstance>,
         provider: ProviderKind,
     ): List<ProviderInstance> {
-        // An open chat can run an agent the new-chat list leaves out (Antigravity and other
-        // generic ACP agents); their wire name is their agent type.
+        // An open chat can run an agent the new-chat list leaves out (a local command);
+        // its wire name is its agent type.
         val agentType = providers.firstOrNull { it.kind == provider }?.agentType ?: provider.wire
         val conventionalDefault = "$agentType-default"
         return instances.withIndex()

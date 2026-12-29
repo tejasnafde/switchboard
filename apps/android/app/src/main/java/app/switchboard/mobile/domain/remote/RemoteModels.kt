@@ -29,8 +29,7 @@ enum class ProviderKind(val wire: String) {
 /**
  * Agents the backend drives over the Agent Client Protocol, as in
  * src/shared/acp-agents.ts. One prompt per session at a time, so they never
- * steer. The generic ones are staged on Android (flag native_generic_acp_agents):
- * their chats show and continue, but a new chat cannot pick them.
+ * steer. A new chat offers a generic one when its CLI is on that computer.
  */
 object AcpAgents {
     private val generic = linkedMapOf(

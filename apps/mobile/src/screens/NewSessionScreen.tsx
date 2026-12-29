@@ -13,7 +13,7 @@ import {
 import { useHeaderHeight } from '@react-navigation/elements'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { ProviderKind, RuntimeMode } from '@shared/provider-events'
-import { agentLabel, providerKindFor, type AgentType, type ProviderInstance } from '@shared/types'
+import { providerKindFor, type AgentType, type ProviderInstance } from '@shared/types'
 import type { WorktreeSetupPolicy } from '@shared/worktree-creation'
 import { createLogger } from '@shared/logger'
 import { modelsForAgent, type ModelOption } from '@shared/models'
@@ -33,7 +33,7 @@ import {
   type WorktreeActAction,
 } from '../lib/new-session-creation'
 import { mobileNewSessionCreationStorage } from '../lib/new-session-creation-storage'
-import { agentTypeFor, profilesFor } from '../lib/profiles'
+import { agentTypeFor, newChatAgents, profilesFor } from '../lib/profiles'
 import { startWorkOnPrChat } from '../lib/pr-chat'
 import { startProjectChat } from '../lib/project-chat'
 import { restoredWorktreeForm, shouldOfferWorktreeCreation } from '../lib/worktree-capability'
@@ -46,11 +46,10 @@ const log = createLogger('screen:new-session')
 type Props = NativeStackScreenProps<RootStackParamList, 'NewSession'>
 type CheckoutKind = 'parent-checkout' | 'worktree'
 
-const PROVIDERS: { kind: ProviderKind; label: string; blurb: string }[] = [
-  { kind: 'claude', label: agentLabel('claude-code'), blurb: 'Anthropic agent SDK, resumable sessions' },
-  { kind: 'codex', label: agentLabel('codex'), blurb: 'OpenAI codex app-server' },
-  { kind: 'opencode', label: agentLabel('opencode'), blurb: 'Agent Client Protocol' },
-]
+const BLURBS: Partial<Record<ProviderKind, string>> = {
+  claude: 'Anthropic agent SDK, resumable sessions',
+  codex: 'OpenAI codex app-server',
+}
 
 const SETUP_POLICIES: { value: WorktreeSetupPolicy; label: string }[] = [
   { value: 'skip', label: 'Skip setup' },
@@ -144,6 +143,19 @@ export default function NewSessionScreen({ route, navigation }: Props) {
     }
   }, [connectionId, agentType, activeWorktreeCreation, projectPath])
 
+  const [installedAgents, setInstalledAgents] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    let cancelled = false
+    void getClient(connectionId)
+      ?.installedAcpAgents()
+      .then((found) => {
+        if (!cancelled) setInstalledAgents(found)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [connectionId])
+  const agents = useMemo(() => newChatAgents(installedAgents, provider), [installedAgents, provider])
   const agentInstances = useMemo(() => profilesFor(instances, provider), [instances, provider])
   const selectedInstance = agentInstances.find((i) => i.id === instanceId) ?? agentInstances[0]
   // The static list first, then the backend's live catalog for this profile,
@@ -403,7 +415,7 @@ export default function NewSessionScreen({ route, navigation }: Props) {
 
         <Text style={styles.sectionLabel}>Agent</Text>
         <View style={styles.providerList}>
-          {PROVIDERS.map((p) => {
+          {agents.map((p) => {
             const active = provider === p.kind
             return (
               <Pressable
@@ -414,7 +426,7 @@ export default function NewSessionScreen({ route, navigation }: Props) {
               >
                 <View style={styles.providerBody}>
                   <Text style={[styles.providerLabel, active && styles.providerLabelActive]}>{p.label}</Text>
-                  <Text style={styles.providerBlurb}>{p.blurb}</Text>
+                  <Text style={styles.providerBlurb}>{BLURBS[p.kind] ?? 'Agent Client Protocol'}</Text>
                 </View>
                 <View style={[styles.radio, active && styles.radioActive]}>
                   {active && <View style={styles.radioDot} />}

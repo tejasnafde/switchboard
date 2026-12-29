@@ -4,6 +4,7 @@ import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.data.remote.BrowseCoordinator
 import app.switchboard.mobile.data.remote.BrowseRemote
 import app.switchboard.mobile.data.remote.BrowseSnapshotStore
+import app.switchboard.mobile.domain.remote.ChatTitles
 import app.switchboard.mobile.platform.log.SbLog
 import app.switchboard.mobile.platform.protocol.Cancelable
 import app.switchboard.mobile.ui.browse.BrowseState
@@ -19,6 +20,8 @@ class HomeProjectRefreshCoordinator(
     snapshotStore: BrowseSnapshotStore,
     /** `SwitchboardRemoteClient.onConversationSettled`: a chat settled on any client re-reads the list. */
     private val onConversationSettled: (listener: () -> Unit) -> Cancelable = { Cancelable {} },
+    /** `SwitchboardRemoteClient.onConversationTitled`: a chat has a new name. */
+    private val onConversationTitled: (listener: (ChatTitles.Event) -> Unit) -> Cancelable = { Cancelable {} },
 ) : Closeable {
     private val browse = BrowseCoordinator(
         connectionId = connectionId,
@@ -31,6 +34,7 @@ class HomeProjectRefreshCoordinator(
 
     val state: StateFlow<BrowseState> = browse.state
     private var settledSubscription: Cancelable? = null
+    private var titledSubscription: Cancelable? = null
 
     fun start() {
         SbLog.i("home", "$connectionId gen=$expectedGeneration refresh projects")
@@ -40,12 +44,19 @@ class HomeProjectRefreshCoordinator(
             SbLog.i("home", "$connectionId gen=$expectedGeneration a chat settled, refresh projects")
             browse.refreshProjectIndex()
         }
+        titledSubscription?.cancel()
+        titledSubscription = onConversationTitled { event ->
+            // The pending report changes no name; the finished one follows it.
+            if (!event.pending) browse.refreshProjectIndex()
+        }
         browse.refreshProjectIndex()
     }
 
     override fun close() {
         settledSubscription?.cancel()
         settledSubscription = null
+        titledSubscription?.cancel()
+        titledSubscription = null
         browse.close()
     }
 }

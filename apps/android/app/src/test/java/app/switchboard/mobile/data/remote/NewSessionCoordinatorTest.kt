@@ -103,6 +103,20 @@ class NewSessionCoordinatorTest {
     }
 
     @Test
+    fun anInstalledAgentIsOfferedAndStartsUnderItsOwnType() {
+        val remote = FakeNewSessionRemote()
+        val coordinator = coordinator(remote)
+
+        coordinator.load()
+        remote.availability.getValue(ProviderKind.Antigravity)(success("available", true))
+        remote.availability.getValue(ProviderKind.Gemini)(success("available", false))
+        assertEquals(setOf(ProviderKind.Antigravity), coordinator.state.value.installedAgents)
+
+        coordinator.selectProvider(ProviderKind.Antigravity)
+        assertTrue(remote.settings.any { it.first == "chat.defaultModel.antigravity" })
+    }
+
+    @Test
     fun catalogRejectionKeepsTheStaticListAndReportsWhy() {
         val remote = FakeNewSessionRemote()
         val failures = mutableListOf<String>()
@@ -417,6 +431,12 @@ class NewSessionCoordinatorTest {
 }
 
 private class FakeNewSessionRemote : NewSessionRemote {
+    val availability = mutableMapOf<ProviderKind, (RemoteResponse<Boolean>) -> Unit>()
+
+    override fun isAvailable(provider: ProviderKind, callback: (RemoteResponse<Boolean>) -> Unit) {
+        availability[provider] = callback
+    }
+
     val instances = mutableListOf<(RemoteResponse<List<ProviderInstance>>) -> Unit>()
     val settings = mutableListOf<Pair<String, (RemoteResponse<String?>) -> Unit>>()
     val creates = mutableListOf<Pair<CreateConversation, (RemoteResponse<CommandBody>) -> Unit>>()

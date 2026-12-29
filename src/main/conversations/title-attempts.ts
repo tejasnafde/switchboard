@@ -3,7 +3,8 @@
  *
  * A runner is one model on one account. They are tried in order: each gets a
  * first try and `retries` more, with a short wait between, and a runner that
- * never answers hands the chat to the next one. When none answers, the chat
+ * never answers hands the chat to the next one. A signed-out account does so
+ * at once, since asking it again gives the same answer. When none answers, the chat
  * keeps the seed title its first message gave it, which is why nothing here
  * throws: a title is a nicety, not part of the turn.
  */
@@ -11,6 +12,9 @@ import { sanitizeModelTitle } from '@shared/chat-titles'
 import { createMainLogger } from '../logger'
 
 const log = createMainLogger('chat:title-attempts')
+
+/** The account is signed out: no further try on it can work. */
+export class TitleSignedOutError extends Error {}
 
 export interface TitleRunner {
   /** Named in the log line, never a credential: "claude-haiku-5-5 on claude-work". */
@@ -54,6 +58,7 @@ export async function runTitleAttempts(
         problem(opts, runner.label, attempt, new Error('the answer named nothing'))
       } catch (err) {
         problem(opts, runner.label, attempt, err)
+        if (err instanceof TitleSignedOutError) break
       }
     }
   }
