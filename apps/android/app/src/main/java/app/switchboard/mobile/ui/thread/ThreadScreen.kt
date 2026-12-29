@@ -2873,22 +2873,23 @@ internal fun ToolRow(
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .widthIn(max = 112.dp)
+                modifier = (if (detail.isEmpty()) Modifier.weight(1f) else Modifier.widthIn(max = 200.dp))
                     .testTag(ThreadTestTags.toolLabel(row.key)),
             )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = detail,
-                color = if (row.resultLine?.failed == true) TextError else TextDim,
-                fontFamily = if (row.monospaceDetail && row.resultLine == null) GeistMono else null,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(ThreadTestTags.toolDetail(row.key)),
-            )
+            if (detail.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = detail,
+                    color = if (row.resultLine?.failed == true) TextError else TextDim,
+                    fontFamily = if (row.monospaceDetail && row.resultLine == null) GeistMono else null,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(ThreadTestTags.toolDetail(row.key)),
+                )
+            }
             if (row.hasOutput) {
                 Box(
                     modifier = Modifier
