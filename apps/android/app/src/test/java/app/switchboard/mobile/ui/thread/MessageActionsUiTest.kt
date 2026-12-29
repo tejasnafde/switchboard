@@ -7,7 +7,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -88,7 +87,8 @@ class MessageActionsUiTest {
     @Test
     fun aLinkInAReplyStillOpens() {
         show("[notes.md](/tmp/notes.md)")
-        compose.onNodeWithText("notes.md").performTouchInput { click(centerLeft + Offset(20f, 0f)) }
+        // Unmerged: the merged node is the whole row, whose middle is beside the link.
+        compose.onNodeWithText("notes.md", useUnmergedTree = true).performTouchInput { click() }
         compose.onNodeWithText("This file is on the computer").assertExists()
     }
 
