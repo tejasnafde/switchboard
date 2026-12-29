@@ -18,7 +18,7 @@ interface Palette {
   hot: string
 }
 const DARK: Palette = { bg: '#121110', ink: '#f3ebdd', dim: '#a59c8d', line: '#35312c', hot: '#e76624' }
-const PAPER: Palette = { bg: '#f1e8d8', ink: '#191613', dim: '#6b6154', line: '#cfc3ae', hot: '#c2410c' }
+const PAPER: Palette = { bg: '#f1e8d8', ink: '#191613', dim: '#6b6154', line: '#cfc3ae', hot: '#bb420f' }
 const RED: Palette = { bg: '#b93a10', ink: '#fff6ea', dim: '#ffe0cc', line: '#d9956f', hot: '#ffd58a' }
 const BLUE: Palette = { bg: '#17427c', ink: '#f6f1e6', dim: '#c0d2ea', line: '#3f6aa6', hot: '#ffc869' }
 
