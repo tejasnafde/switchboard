@@ -15,20 +15,21 @@
     "reactNativeIos": {
       "status": "staged",
       "flag": "mobile_generic_acp_agents",
-      "followUpRelease": "mobile-v0.6.0, with the other generic ACP agents. What ships now: the shared GENERIC_ACP_AGENTS list names antigravity, so a phone shows and continues an Antigravity chat with its label, queues follow-ups, and answers its question cards and approvals through the existing cards; AGENTS in apps/mobile/src/lib/profiles.ts still leaves generic agents out of the new-chat list. The phone has no effort control for ACP variants.",
+      "followUpRelease": "mobile-v0.7.0, to switch an open chat to Antigravity. What ships now: the new-chat screen offers it when agy is installed on that computer, and a phone shows and continues an Antigravity chat with its label, queues follow-ups, and answers its question cards and approvals through the existing cards. The phone has no effort control for ACP variants.",
       "evidence": [
         "src/shared/acp-agents.ts",
-        "apps/mobile/src/lib/profiles.ts"
+        "apps/mobile/src/lib/profiles.ts",
+        "apps/mobile/src/screens/NewSessionScreen.tsx",
+        "src/shared/client/profiles.ts"
       ]
     },
     "nativeAndroid": {
-      "status": "staged",
-      "flag": "native_generic_acp_agents",
-      "followUpRelease": "Native Android 0.6.0, with the other generic ACP agents. What ships in the next APK: ProviderKind.Antigravity and its AcpAgents label, so an Antigravity chat reattaches to its own agent and queues follow-ups. An older APK shows such a chat but refuses to reattach it (Cannot reattach unknown provider).",
+      "status": "implemented",
       "evidence": [
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteModels.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/newsession/NewSessionScreen.kt",
-        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/TurnDeliveryPolicyTest.kt"
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/TurnDeliveryPolicyTest.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/NewSessionDecisions.kt"
       ]
     },
     "sharedBackendApi": {

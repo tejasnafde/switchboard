@@ -6,7 +6,7 @@
  * existed would prefill a brand-new Claude/OpenCode session with it.
  */
 import type { ProviderInstance } from '@shared/types'
-import { legacyInstanceBelongsToAgent } from '../profiles'
+import { legacyInstanceBelongsToAgent, newChatAgents } from '../profiles'
 
 function instance(overrides: Partial<ProviderInstance> = {}): ProviderInstance {
   return {
@@ -41,5 +41,16 @@ describe('legacyInstanceBelongsToAgent', () => {
 
   it('is false when the legacy id no longer exists at all', () => {
     expect(legacyInstanceBelongsToAgent([instance()], 'deleted-id', 'codex')).toBe(false)
+  })
+})
+
+describe('newChatAgents', () => {
+  const kinds = (installed: string[], current: 'claude' | 'copilot' = 'claude') =>
+    newChatAgents(new Set(installed), current).map((a) => a.kind)
+
+  it('offers a generic agent only where it is installed or already picked', () => {
+    expect(kinds([])).toEqual(['claude', 'codex', 'opencode'])
+    expect(kinds(['antigravity'])).toEqual(['claude', 'codex', 'opencode', 'antigravity'])
+    expect(kinds([], 'copilot')).toEqual(['claude', 'codex', 'opencode', 'copilot'])
   })
 })

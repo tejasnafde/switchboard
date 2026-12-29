@@ -197,6 +197,7 @@ class PhoneDemoRpc(
         BackendChannels.SetModel,
         BackendChannels.StopSession,
         -> null
+        BackendChannels.IsAvailable -> JsonBoolean(false)
         BackendChannels.PushViewing -> obj("ok" to JsonBoolean(true))
         BackendChannels.StartSession -> {
             val chat = chat((args.firstOrNull() as? JsonObject)?.stringOrNull("threadId"))

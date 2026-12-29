@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "title-accounts-plan-badge",
-  "summary": "Chat titles run only on a signed-in, usable account for Claude and Codex alike, and skip with a log line when none is; the backend keeps each account's last known plan and sends it with the account list, so Accounts and the Usage views show it before a new reading.",
+  "summary": "Chat titles run only on a signed-in, usable account for Claude and Codex alike, and skip with a log line when none is; the backend keeps each account's last known plan and sends it with the account list, so Accounts and the Usage views show it before a new reading. When an account turns out to be signed out only as it is asked, the title goes to the next account at once (up to three per agent) instead of repeating the same try.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -37,7 +37,9 @@
         "src/main/conversations/chat-titler.ts",
         "src/main/provider/usage/index.ts",
         "tests/unit/title-account-choice.test.ts",
-        "tests/unit/title-runners-accounts.test.ts"
+        "tests/unit/title-runners-accounts.test.ts",
+        "src/main/conversations/title-attempts.ts",
+        "tests/unit/title-attempts.test.ts"
       ]
     },
     "storageDataMigration": {

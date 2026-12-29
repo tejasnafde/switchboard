@@ -47,22 +47,26 @@ export interface TitleAccountRoom {
   usedPercent: number | null
 }
 
+/** Accounts of one agent a title may try, so a run of failures ends in good time. */
+export const TITLE_ACCOUNTS_MAX = 3
+
 /**
- * Which Claude account writes the title: the one with the most room left in
- * its 5-hour window, and only below `TITLE_ACCOUNT_MAX_USED_PERCENT`, so a
- * title never spends the last of a window a person is working in.
+ * Which accounts of an agent may write the title, best first: the one with the
+ * most room left in its 5-hour window, and only below
+ * `TITLE_ACCOUNT_MAX_USED_PERCENT`, so a title never spends the last of a
+ * window a person is working in.
  *
- * An account with no reading is a last resort, in the order given: no reading
- * is not evidence that the account is spent, but it is not evidence of room
- * either, so a measured account always goes first. Null means no account can
+ * Accounts with no reading come last, in the order given: no reading is not
+ * evidence that the account is spent, but it is not evidence of room either,
+ * and one of them can turn out to be signed out. Empty means no account can
  * take it and the next kind of model is asked.
  */
-export function pickTitleAccount(accounts: readonly TitleAccountRoom[]): string | null {
+export function orderTitleAccounts(accounts: readonly TitleAccountRoom[]): string[] {
   const measured = accounts
     .filter((a) => a.usedPercent !== null && a.usedPercent < TITLE_ACCOUNT_MAX_USED_PERCENT)
     .sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0))
-  if (measured.length > 0) return measured[0].instanceId
-  return accounts.find((a) => a.usedPercent === null)?.instanceId ?? null
+  const unread = accounts.filter((a) => a.usedPercent === null)
+  return [...measured, ...unread].slice(0, TITLE_ACCOUNTS_MAX).map((a) => a.instanceId)
 }
 
 /** One enabled account of the agent asked for a title, as the title picker sees it. */
@@ -74,7 +78,7 @@ export interface TitleAccountCandidate {
 
 /**
  * The accounts a title may run on, with their 5-hour room for
- * `pickTitleAccount`.
+ * `orderTitleAccounts`.
  *
  * - A reading that says signed out (`unauthenticated`) rules the account out:
  *   the call would fail on every try.

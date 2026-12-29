@@ -18,17 +18,17 @@
     "reactNativeIos": {
       "status": "staged",
       "flag": "mobile_generic_acp_agents",
-      "followUpRelease": "mobile-v0.6.0, to offer the generic ACP agents when starting a chat or switching a chat's agent. What ships now: a phone shows these chats with the agent's name (shared agentLabel), continues them on their own agent (providerKindFor passes the kinds through), queues follow-ups instead of steering (shared canSteer), and labels their skills. AGENTS in apps/mobile/src/lib/profiles.ts leaves them out of the new-chat list and the profile picker, except the chat's own agent, so nothing unfinished is reachable.",
+      "followUpRelease": "mobile-v0.7.0, to switch an open chat to a generic ACP agent. What ships now: the new-chat screen offers the agents installed on that computer (newChatAgents in src/shared/client/profiles.ts, asked through provider:is-available); a phone shows these chats with the agent's name, continues them, queues follow-ups and labels their skills. AGENTS and agentsFor in src/shared/client/profiles.ts still leave them out of the profile picker of an open chat, except the chat's own agent.",
       "evidence": [
         "apps/mobile/src/lib/profiles.ts",
         "apps/mobile/src/components/ProfilePicker.tsx",
-        "apps/mobile/src/components/SlashMenu.tsx"
+        "apps/mobile/src/components/SlashMenu.tsx",
+        "apps/mobile/src/screens/NewSessionScreen.tsx",
+        "src/shared/client/profiles.ts"
       ]
     },
     "nativeAndroid": {
-      "status": "staged",
-      "flag": "native_generic_acp_agents",
-      "followUpRelease": "Native Android 0.6.0, to offer the generic ACP agents in the new-chat list. What ships in the next APK: ProviderKind knows the four kinds, so a chat with one reattaches to its own agent instead of reporting an unknown provider; the browse rows, the thread header and the no-steer notice name the agent (AcpAgents in RemoteModels.kt); follow-ups queue. NewSessionDecisions.providers still lists Claude, Codex and OpenCode only. An older APK shows such a chat but refuses to reattach it (Cannot reattach unknown provider).",
+      "status": "implemented",
       "evidence": [
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteModels.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/NewSessionDecisions.kt",
@@ -37,7 +37,8 @@
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseModels.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseScreen.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/newsession/NewSessionScreen.kt",
-        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/TurnDeliveryPolicyTest.kt"
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/TurnDeliveryPolicyTest.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/NewSessionCoordinator.kt"
       ]
     },
     "sharedBackendApi": {

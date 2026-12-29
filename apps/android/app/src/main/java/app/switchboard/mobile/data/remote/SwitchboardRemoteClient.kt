@@ -24,6 +24,7 @@ import app.switchboard.mobile.domain.remote.ProviderSkill
 import app.switchboard.mobile.domain.remote.ProviderInstance
 import app.switchboard.mobile.domain.remote.ProviderInstanceSwitchRequest
 import app.switchboard.mobile.domain.remote.ProviderInstanceSwitchResult
+import app.switchboard.mobile.domain.remote.ProviderKind
 import app.switchboard.mobile.domain.remote.decodeProviderInstanceSwitch
 import app.switchboard.mobile.domain.remote.RemoteDecoders
 import app.switchboard.mobile.domain.remote.RemoteOutcome
@@ -116,6 +117,7 @@ object BackendChannels {
     const val ListSkills = "provider:list-skills"
     const val ListModels = "provider:list-models"
     const val ListCatalog = "provider:list-catalog"
+    const val IsAvailable = "provider:is-available"
     const val ListProviderInstances = "provider-instances:list"
     const val SetRuntimeMode = "provider:set-runtime-mode"
     const val SetModel = "provider:set-model"
@@ -1028,6 +1030,14 @@ class SwitchboardRemoteClient(
     /** An instance's live catalog before any session exists (New Session screen).
      *  No thread is bound yet, so the backend starts the provider's own
      *  process with the instance's credentials and asks for its models. */
+    /** Whether an agent's CLI is installed on this computer. */
+    fun isAvailable(provider: ProviderKind, callback: (RemoteResponse<Boolean>) -> Unit) = call(
+        BackendChannels.IsAvailable,
+        array(JsonString(provider.wire)),
+        { (it as? JsonBoolean)?.value == true },
+        callback,
+    )
+
     fun listCatalog(
         agentType: String,
         instanceId: String?,

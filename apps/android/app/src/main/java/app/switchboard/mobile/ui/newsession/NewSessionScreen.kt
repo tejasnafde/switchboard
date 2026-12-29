@@ -158,7 +158,7 @@ fun NewSessionScreen(
             CompactSelector(
                 field = NewSessionField.PROVIDER,
                 value = NewSessionSelectorPolicy.providerLabel(state.provider),
-                options = NewSessionDecisions.providers.map {
+                options = NewSessionDecisions.offered(state.installedAgents, state.provider).map {
                     SelectorOption(
                         label = NewSessionSelectorPolicy.providerLabel(it.kind),
                         selected = state.provider == it.kind,

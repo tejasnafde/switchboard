@@ -11,7 +11,7 @@ class NewSessionDecisionsTest {
     fun `providers and static model catalogs preserve React Native order`() {
         assertEquals(
             listOf(ProviderKind.Claude, ProviderKind.Codex, ProviderKind.OpenCode),
-            NewSessionDecisions.providers.map { it.kind },
+            NewSessionDecisions.builtIn.map { it.kind },
         )
         assertEquals(
             listOf(
@@ -31,6 +31,18 @@ class NewSessionDecisionsTest {
         )
         assertEquals("gpt-6.1-sol", NewSessionDecisions.models(ProviderKind.Codex).first().id)
         assertEquals("google/gemini-4-argon", NewSessionDecisions.models(ProviderKind.OpenCode).first().id)
+    }
+
+    @Test
+    fun `a new chat offers a generic agent only where it is installed or already picked`() {
+        val base = listOf(ProviderKind.Claude, ProviderKind.Codex, ProviderKind.OpenCode)
+        fun offered(installed: Set<ProviderKind>, current: ProviderKind = ProviderKind.Claude) =
+            NewSessionDecisions.offered(installed, current).map { it.kind }
+
+        assertEquals(base, offered(emptySet()))
+        assertEquals(base + ProviderKind.Antigravity, offered(setOf(ProviderKind.Antigravity)))
+        assertEquals(base + ProviderKind.Copilot, offered(emptySet(), ProviderKind.Copilot))
+        assertFalse(ProviderKind.AcpCommand in NewSessionDecisions.providers.map { it.kind })
     }
 
     @Test

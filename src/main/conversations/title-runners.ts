@@ -11,7 +11,7 @@ import { homedir } from 'node:os'
 import {
   DEFAULT_TITLE_CLAUDE_MODEL,
   DEFAULT_TITLE_CODEX_MODEL,
-  pickTitleAccount,
+  orderTitleAccounts,
   TITLE_MODEL_AUTO,
   titleAccountRooms,
   type TitleAccountCandidate,
@@ -26,7 +26,7 @@ import { buildClaudeCliEnv, findClaudeBin } from '../provider/adapters/claude-ad
 import { CodexAdapter } from '../provider/adapters/codex-adapter'
 import { resolveInstanceEnv } from '../provider/instance-env'
 import { cachedInstanceUsage, fetchInstanceUsage } from '../provider/usage'
-import type { TitleRunner } from './title-attempts'
+import { TitleSignedOutError, type TitleRunner } from './title-attempts'
 
 const log = createMainLogger('chat:title-runners')
 
@@ -74,9 +74,9 @@ export interface TitleModelChoice {
 /**
  * Who to ask, in order.
  *
- * On `auto`: the Claude account with the most 5-hour room first, then a cheap
- * Codex model on the Codex account with the most room, both chosen by
- * `titleAccountRooms` and `pickTitleAccount`. A model the owner picked in
+ * On `auto`: the Claude accounts first, the one with the most 5-hour room in
+ * front, then a cheap Codex model on the Codex accounts in the same order, both
+ * chosen by `titleAccountRooms` and `orderTitleAccounts`. A model the owner picked in
  * Settings is the only one asked, on the same account rule, so picking one is
  * a decision and not a preference. An account signed out is never asked; an
  * account whose usage cannot be read is still offered, since the call itself
@@ -86,28 +86,27 @@ export async function titleRunners(choice: TitleModelChoice): Promise<TitleRunne
   const runners: TitleRunner[] = []
   const wantsCodex = choice.model.startsWith('gpt-')
   if (!wantsCodex) {
-    const claudeId = await pickAccount('claude-code')
+    const accounts = await titleAccounts('claude-code')
     const model = choice.model.startsWith('claude-') ? choice.model : DEFAULT_TITLE_CLAUDE_MODEL
-    if (claudeId !== null) runners.push(claudeRunner(claudeId, model))
+    runners.push(...accounts.map((id) => claudeRunner(id, model)))
   }
   if (wantsCodex || choice.model === TITLE_MODEL_AUTO) {
-    const codexId = await pickAccount('codex')
+    const accounts = await titleAccounts('codex')
     const model = wantsCodex ? choice.model : DEFAULT_TITLE_CODEX_MODEL
-    if (codexId !== null) runners.push(codexRunner(codexId, model))
+    runners.push(...accounts.map((id) => codexRunner(id, model)))
   }
   if (runners.length === 0) log.info(`no signed-in account can write a title with ${choice.model}`)
   return runners
 }
 
-async function pickAccount(agentType: 'claude-code' | 'codex'): Promise<string | null> {
+async function titleAccounts(agentType: 'claude-code' | 'codex'): Promise<string[]> {
   const instances = listProviderInstances().filter((row) => row.enabled && row.agentType === agentType)
-  if (instances.length === 0) return null
   const candidates: TitleAccountCandidate[] = await Promise.all(
     instances.map(async (instance) => {
       return { instanceId: instance.id, usage: await titleReading(instance.id, isSeededEmpty(instance)) }
     }),
   )
-  return pickTitleAccount(titleAccountRooms(candidates))
+  return orderTitleAccounts(titleAccountRooms(candidates))
 }
 
 /** The Default row the database seeds for every agent, with no key and no folder set. */
@@ -184,9 +183,18 @@ function claudeRunner(instanceId: string, model: string): TitleRunner {
 async function readClaudeText(query: AsyncIterable<unknown>): Promise<string> {
   let text = ''
   for await (const message of query) {
-    const record = message as { type?: string; result?: unknown; message?: { content?: unknown } }
+    const record = message as {
+      type?: string
+      result?: unknown
+      is_error?: boolean
+      error?: string
+      message?: { content?: unknown }
+    }
+    if (record.error === 'authentication_failed') throw new TitleSignedOutError('this Claude account is signed out')
     if (record.type === 'assistant') text += claudeAssistantText(record.message?.content)
     if (record.type === 'result') {
+      // A failed turn's text is the CLI's own notice ("Please run /login"), not a title.
+      if (record.is_error) throw new Error(`the title turn failed: ${String(record.result ?? 'no reason given')}`)
       if (typeof record.result === 'string' && record.result.trim() !== '') return record.result
       break
     }
@@ -224,7 +232,9 @@ function codexRunner(instanceId: string, model: string): TitleRunner {
         }
         // A turn that failed names nothing: its text so far is half an answer,
         // and taking it would keep that as the chat's name and try no further.
-        if (event.type === 'error') settle?.(new Error(event.message))
+        if (event.type === 'error') {
+          settle?.(event.signedOut ? new TitleSignedOutError(event.message) : new Error(event.message))
+        }
         if (event.type === 'turn.completed') settle?.()
       }
       const started = adapter.startSession(
@@ -241,8 +251,9 @@ function codexRunner(instanceId: string, model: string): TitleRunner {
       )
       try {
         await withTimeout(started, timeoutMs, 'codex title session')
-        await withTimeout(adapter.sendTurn(threadId, prompt, 'plan'), timeoutMs, 'codex title send')
-        await withTimeout(ended, timeoutMs, 'codex title')
+        // Together, so an error reported while the send is still out is the one that counts.
+        const answered = Promise.all([adapter.sendTurn(threadId, prompt, 'plan'), ended])
+        await withTimeout(answered, timeoutMs, 'codex title')
         return [...byMessage.values()].join('')
       } finally {
         // The start is awaited again before the stop: a launch that was still

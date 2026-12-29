@@ -24,13 +24,18 @@ function agentChoice(agentType: AgentType): AgentChoice {
 }
 
 /**
- * Agents a phone offers. The generic ACP agents (Gemini CLI, Vibe, Cline,
- * Copilot) are staged on phones (flag mobile_generic_acp_agents): a phone
- * shows and continues their chats but does not start or switch to them.
+ * The agents every machine offers. A new chat also offers the generic ACP
+ * agents installed on its machine (`newChatAgents`); switching an open chat to
+ * one is still staged on phones (flag mobile_generic_acp_agents).
  */
 export const AGENTS: AgentChoice[] = AGENT_PROVIDERS.filter((agentType) => !isGenericAcpAgent(agentType)).map(
   agentChoice,
 )
+
+/** Agents for a new chat: a generic ACP agent only when its CLI is on that machine, or it is already picked. */
+export function newChatAgents(installed: ReadonlySet<string>, current: ProviderKind): AgentChoice[] {
+  return AGENT_PROVIDERS.filter((a) => !isGenericAcpAgent(a) || installed.has(a) || a === current).map(agentChoice)
+}
 
 /** The offered agents, plus the chat's own agent when it is one of the staged ones. */
 export function agentsFor(current: ProviderKind): AgentChoice[] {
