@@ -10,6 +10,7 @@ private let log = Logger(subsystem: "app.switchboard.mobile", category: "text-me
 /// has no menu method, so one is added to that class before any view exists.
 public final class SwitchboardTextMenuModule: Module {
   private static weak var current: SwitchboardTextMenuModule?
+  private static weak var selected: UITextView?
 
   private static let installed: Bool = {
     let selector = NSSelectorFromString("textView:editMenuForTextInRange:suggestedActions:")
@@ -19,11 +20,14 @@ public final class SwitchboardTextMenuModule: Module {
             NSMaxRange(range) <= (text as NSString).length else {
         return UIMenu(children: suggested)
       }
-      let selected = (text as NSString).substring(with: range)
+      // One selection at a time: the app gives an action to the message selected last.
+      if selected !== textView { selected?.selectedTextRange = nil }
+      selected = textView
+      let words = (text as NSString).substring(with: range)
       let action = { (title: String, name: String) in
         UIAction(title: title) { [weak textView] _ in
           textView?.selectedTextRange = nil
-          current?.sendEvent("action", ["action": name, "text": selected])
+          current?.sendEvent("action", ["action": name, "text": words])
         }
       }
       return UIMenu(children: [action("Quote", "quote"), action("Whole message", "whole")] + suggested)

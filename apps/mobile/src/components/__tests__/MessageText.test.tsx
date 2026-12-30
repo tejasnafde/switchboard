@@ -66,6 +66,12 @@ describe('words selected in a message', () => {
     expect(words(view)[0].props.onStartShouldSetResponder()).toBe(true)
   })
 
+  it('keeps the cells of a table plain, a hold picks the table', () => {
+    const table = '| A | B |\n|---|---|\n| **one** | [two](https://example.com) |'
+    const view = render(<TextItem item={row('a', table)} onLongPress={jest.fn()} onQuoteWords={jest.fn()} />)
+    expect(words(view)).toHaveLength(0)
+  })
+
   it('leaves text plain where a hold does nothing', () => {
     expect(words(render(<TextItem item={row('a', 'One two')} />))).toHaveLength(0)
   })
