@@ -1,0 +1,54 @@
+name: tmp ios simulator
+on:
+  push:
+    branches: ['tmp/ios-word-select-sim']
+permissions:
+  contents: read
+jobs:
+  sim:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.23.4'
+      - run: |
+          npm ci --ignore-scripts
+          npm ci --ignore-scripts --prefix apps/mobile
+      - name: Generate and build the app
+        working-directory: apps/mobile
+        run: |
+          set -eo pipefail
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
+          xcodebuild -version
+          CI=1 npx expo prebuild -p ios --no-install
+          cd ios && pod install 2>&1 | tail -15
+          xcodebuild -workspace Switchboard.xcworkspace -scheme Switchboard -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { grep -E "error:|fatal" "$RUNNER_TEMP/build.log" | sort -u | head -40; tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
+      - name: Hold words in the demo chat
+        run: |
+          set -eo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
+          echo "8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          export JAVA_HOME="${JAVA_HOME_17_arm64:-$JAVA_HOME_21_arm64}" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DRIVER_STARTUP_TIMEOUT=300000
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for r in sorted(d) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" apps/mobile/ios/build/Build/Products/Release-iphonesimulator/Switchboard.app
+          mkdir -p shots && cd shots
+          status=0
+          for f in ../.github/tmp-ios-sim/*.yaml; do
+            "$RUNNER_TEMP/maestro/bin/maestro" --udid "$UDID" test --test-output-dir "$PWD/out-$(basename "$f" .yaml)" "$f" || status=1
+            xcrun simctl io "$UDID" screenshot "end-$(basename "$f" .yaml).png" || true
+          done
+          exit $status
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore

@@ -1,0 +1,13 @@
+appId: app.tn07.switchboard
+---
+- launchApp:
+    clearState: true
+    permissions: { all: deny }
+- tapOn: Try the demo
+- extendedWaitUntil: { visible: Retry uploads when a signed URL expires, timeout: 20000 }
+- tapOn: Retry uploads when a signed URL expires
+- waitForAnimationToEnd: { timeout: 8000 }
+- takeScreenshot: 6-done-chat
+- longPressOn: { id: hold-block }
+- waitForAnimationToEnd
+- takeScreenshot: 7-block-held
