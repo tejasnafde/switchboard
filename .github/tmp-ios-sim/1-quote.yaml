@@ -16,6 +16,9 @@ appId: app.tn07.switchboard
 - tapOn: Quote
 - waitForAnimationToEnd
 - takeScreenshot: 3-quoted
+- longPressOn: A paragraph with.*
+- takeScreenshot: 3b-styled-held
+- scrollUntilVisible: { element: The invoice total is off.*, direction: UP }
 - longPressOn: The invoice total is off.*
 - takeScreenshot: 4-own-held
 - tapOn: Whole message

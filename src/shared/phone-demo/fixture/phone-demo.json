@@ -34,7 +34,7 @@
         {
           "id": "demo-approval-a2",
           "role": "assistant",
-          "content": "Found it: `sumLines` rounds each line before adding, so the rounding errors stack up. I changed it to add in cents and round once at the end.",
+          "content": "Found it: `sumLines` rounds each line before adding, so the rounding errors stack up. I changed it to add in cents and round once at the end.\n\n## What changed\n\nA paragraph with **bold words**, *slanted words*, a [link](https://example.com) and `inline code` that is long enough to wrap over two lines.\n\n- First item with **bold**\n- Second item\n\n> A quoted line\n\n| File | Lines |\n|---|---|\n| **totals.ts** | [14](https://example.com) |",
           "timestamp": "@now-200000",
           "toolCalls": [
             {
