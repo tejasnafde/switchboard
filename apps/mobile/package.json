@@ -12,6 +12,7 @@
     "test:watch": "jest --watch"
   },
   "dependencies": {
+    "@bsky.app/react-native-uitextview": "2.8.0",
     "@expo-google-fonts/geist-mono": "^0.4.3",
     "@expo-google-fonts/instrument-sans": "^0.4.2",
     "@expo/vector-icons": "^15.0.2",

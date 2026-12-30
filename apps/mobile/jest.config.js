@@ -23,11 +23,12 @@ module.exports = {
   },
   setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
   testMatch: ['<rootDir>/src/**/__tests__/**/*.test.{ts,tsx}'],
-  // transformIgnorePatterns is deliberately NOT set. jest-expo's preset already
-  // supplies the allow-list, plus two entries that stop babel transforming
-  // babel's own preset (react-native-reanimated/plugin and
-  // @react-native/babel-preset). Overriding it here replaced all three with one
-  // hand-copied, already-stale line rather than extending it.
+  // jest-expo's own patterns, with one more package let through: its published
+  // files keep `import` for React Native's codegen. Never replace them with a
+  // copy, because the preset also stops babel from transforming its own presets.
+  transformIgnorePatterns: require('jest-expo/jest-preset').transformIgnorePatterns.map((pattern) =>
+    pattern.replace('(?!', '(?!@bsky\\.app/react-native-uitextview|'),
+  ),
   // The first test in a file pays the cold RN transform; on a loaded CI runner
   // that alone passed jest's 5 s default (MergeBackSheet, 2026-10-09).
   testTimeout: 15000,

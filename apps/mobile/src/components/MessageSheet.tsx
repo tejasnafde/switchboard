@@ -1,8 +1,9 @@
 /**
  * Long press on a chat message: quote it (or part of it) into the composer,
  * copy it, or fork from it. A held block or picture (`part`) is quoted alone,
- * and Whole message goes on to the message around it. A message is drawn as Markdown blocks, which iOS
- * cannot select across, so Select text shows its plain text in one field.
+ * and Whole message goes on to the message around it. Words are selected in the
+ * message itself, one paragraph at a time (`MessageText`); Select text shows the
+ * whole plain text in one field, for a selection across paragraphs.
  */
 import React, { useRef, useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'

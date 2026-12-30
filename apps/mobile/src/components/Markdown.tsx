@@ -11,6 +11,7 @@ import { parseMarkdown, type Block, type Inline } from '../lib/markdown'
 import { heldCode, heldTable, heldVisual } from '../lib/held-part'
 import { ChatVisual } from './ChatVisual'
 import { HoldBlock } from './HoldBlock'
+import { MessageText } from './MessageText'
 import { ReplyPicture } from './ReplyPicture'
 import { HtmlLiveCard, type MarkdownThread } from './HtmlLiveCard'
 import { colors, radius, space, type } from '../theme'
@@ -20,34 +21,34 @@ function renderInlines(nodes: Inline[], keyPrefix = ''): React.ReactNode[] {
     const key = `${keyPrefix}${i}`
     switch (node.kind) {
       case 'text':
-        return <Text key={key}>{node.text}</Text>
+        return <MessageText key={key}>{node.text}</MessageText>
       case 'code':
         return (
-          <Text key={key} style={styles.codeSpan}>
+          <MessageText key={key} style={styles.codeSpan}>
             {node.text}
-          </Text>
+          </MessageText>
         )
       case 'strong':
         return (
-          <Text key={key} style={styles.strong}>
+          <MessageText key={key} style={styles.strong}>
             {renderInlines(node.children, `${key}.`)}
-          </Text>
+          </MessageText>
         )
       case 'em':
         return (
-          <Text key={key} style={styles.em}>
+          <MessageText key={key} style={styles.em}>
             {renderInlines(node.children, `${key}.`)}
-          </Text>
+          </MessageText>
         )
       case 'strike':
         return (
-          <Text key={key} style={styles.strike}>
+          <MessageText key={key} style={styles.strike}>
             {renderInlines(node.children, `${key}.`)}
-          </Text>
+          </MessageText>
         )
       case 'link':
         return (
-          <Text
+          <MessageText
             key={key}
             style={styles.link}
             onPress={() => {
@@ -63,7 +64,7 @@ function renderInlines(nodes: Inline[], keyPrefix = ''): React.ReactNode[] {
             }}
           >
             {renderInlines(node.children, `${key}.`)}
-          </Text>
+          </MessageText>
         )
     }
   })
@@ -88,13 +89,13 @@ const BlockView = memo(function BlockView({
       return <ReplyPicture key={block.path} name={block.name} path={block.path} thread={thread} />
 
     case 'paragraph':
-      return <Text style={styles.body}>{renderInlines(block.inlines)}</Text>
+      return <MessageText style={styles.body}>{renderInlines(block.inlines)}</MessageText>
 
     case 'heading':
       return (
-        <Text style={[styles.heading, HEADING_STYLE[Math.min(block.level, 6) - 1]]}>
+        <MessageText style={[styles.heading, HEADING_STYLE[Math.min(block.level, 6) - 1]]}>
           {renderInlines(block.inlines)}
-        </Text>
+        </MessageText>
       )
 
     case 'code':
@@ -113,14 +114,14 @@ const BlockView = memo(function BlockView({
       return (
         <View style={[styles.listRow, { paddingLeft: space.md + block.depth * space.lg }]}>
           <Text style={styles.listMarker}>{block.marker}</Text>
-          <Text style={[styles.body, styles.listBody]}>{renderInlines(block.inlines)}</Text>
+          <MessageText style={[styles.body, styles.listBody]}>{renderInlines(block.inlines)}</MessageText>
         </View>
       )
 
     case 'quote':
       return (
         <View style={styles.quote}>
-          <Text style={[styles.body, styles.quoteText]}>{renderInlines(block.inlines)}</Text>
+          <MessageText style={[styles.body, styles.quoteText]}>{renderInlines(block.inlines)}</MessageText>
         </View>
       )
 

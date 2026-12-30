@@ -14,6 +14,8 @@ import { TOOL_OUTPUT_PREVIEW_CHARS } from '@shared/history-tool-previews'
 import { hubToolResultLine, type ResultLink } from '@shared/result-copy'
 import { colors } from '../theme'
 import { HoldPartContext } from '../components/HoldBlock'
+import { MessageText, TextMenuContext } from '../components/MessageText'
+import type { TextMenuAction } from '../lib/text-menu'
 import { Markdown } from '../components/Markdown'
 import type { HeldPart } from '../lib/held-part'
 import type { MarkdownThread } from '../components/HtmlLiveCard'
@@ -39,7 +41,7 @@ const log = createLogger('screen:thread-feed')
 /** A sent message's text, each known `[[pill:id]]` drawn as a chip. A chip does nothing on tap. */
 export function UserMessageText({ text, pillsMeta }: { text: string; pillsMeta?: UserMessagePillsMeta }) {
   const segments = useMemo(() => (pillsMeta ? pillBodySegments(text, pillsMeta) : null), [text, pillsMeta])
-  if (!segments) return <Text style={styles.userText}>{text}</Text>
+  if (!segments) return <MessageText style={styles.userText}>{text}</MessageText>
   if (segments.length === 0) return null
   // iOS reads a Text as one element and skips the views inside it, so the chips go in its label.
   return (
@@ -62,10 +64,13 @@ export function UserMessageText({ text, pillsMeta }: { text: string; pillsMeta?:
 export const TextItem = memo(function TextItem({
   item,
   onLongPress,
+  onQuoteWords,
   thread,
   onFollowUp,
 }: {
   item: Extract<FeedItem, { kind: 'text' }>
+  /** Quotes words selected in the text. */
+  onQuoteWords?: (words: string) => void
   /** Gets the text the row shows, and the part of it that was held; `onClosed` runs when its sheet is gone. */
   onLongPress?: (text: string, part?: HeldPart, onClosed?: () => void) => void
   thread?: MarkdownThread
@@ -79,13 +84,18 @@ export const TextItem = memo(function TextItem({
     [item.text, item.done],
   )
   // One function for the row's life, so a new render of the row does not redraw its blocks.
-  const latest = useRef({ onLongPress, text: reply.text })
-  latest.current = { onLongPress, text: reply.text }
+  const latest = useRef({ onLongPress, onQuoteWords, text: reply.text })
+  latest.current = { onLongPress, onQuoteWords, text: reply.text }
   // A short turn's "Worked for" shows after a long press, which also offers the fork.
   const [durationShown, setDurationShown] = useState(false)
   const holdPart = useCallback((part: HeldPart, onClosed: () => void) => {
     setDurationShown(true)
     latest.current.onLongPress?.(latest.current.text, part, onClosed)
+  }, [])
+  const onTextMenu = useCallback((action: TextMenuAction, words: string) => {
+    if (action === 'quote') return latest.current.onQuoteWords?.(words)
+    setDurationShown(true)
+    latest.current.onLongPress?.(latest.current.text)
   }, [])
 
   const durationVisible = item.done && item.durationMs != null && (durationShown || showsTurnDuration(item.durationMs))
@@ -134,7 +144,9 @@ export const TextItem = memo(function TextItem({
           chopped off - only a message still streaming in hides a trailing
           partial/unclosed tag. */}
       <HoldPartContext.Provider value={onLongPress ? holdPart : undefined}>
-        <Markdown text={reply.text} thread={thread} />
+        <TextMenuContext.Provider value={onLongPress && onQuoteWords ? onTextMenu : undefined}>
+          <Markdown text={reply.text} thread={thread} />
+        </TextMenuContext.Provider>
       </HoldPartContext.Provider>
       {onFollowUp && reply.followUps.length > 0 && (
         <View style={styles.followUpRow}>

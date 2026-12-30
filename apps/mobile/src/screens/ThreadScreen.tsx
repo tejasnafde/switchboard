@@ -123,6 +123,7 @@ import { useEdgeSwipeBack } from '../hooks/useEdgeSwipeBack'
 import { AttachButton, AttachmentStrip, attachSentImage, type Attachment } from '../components/ImageAttachments'
 import { AttachRefusals, FileChips } from '../components/FileAttachments'
 import { MessageSheet, type MessageSheetTarget } from '../components/MessageSheet'
+import { TextMenuContext } from '../components/MessageText'
 import type { HeldPart } from '../lib/held-part'
 import { useComposerFiles } from '../hooks/useComposerFiles'
 import { quoteChip, reinsertPaste, sentAttachments, uploadsRunning } from '../lib/file-attachments'
@@ -1348,9 +1349,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
       composerRef.current?.focus()
     })
   }
-  const quoteMessage = (text: string) => {
-    const target = quotedRef.current
-    if (!target) return
+  const quoteFrom = (target: { id: string; own: boolean }, text: string) => {
     const sourceMessageId = forkMessagesRef.current.get(target.id)?.id
     composerFiles.addQuote(
       quoteChip(
@@ -1361,6 +1360,9 @@ export default function ThreadScreen({ route, navigation }: Props) {
     )
     composerRef.current?.focus()
   }
+  // Read through a ref, so the rows are not drawn again on every keystroke.
+  const quoteFromRef = useRef(quoteFrom)
+  quoteFromRef.current = quoteFrom
 
   // Held messages only come from a backend that can act on them, but the
   // controls check too, rather than offer buttons whose channel is missing.
@@ -1558,7 +1560,21 @@ export default function ThreadScreen({ route, navigation }: Props) {
                 ))}
                 {/* An image with no caption is a valid message, so the label is
                     conditional rather than a placeholder like "[1 image]". */}
-                {item.text.length > 0 && <UserMessageText text={item.text} pillsMeta={item.pillsMeta} />}
+                {item.text.length > 0 && (
+                  <TextMenuContext.Provider
+                    // A message that is still queued keeps its tap to edit.
+                    value={
+                      queued
+                        ? undefined
+                        : (action, words) =>
+                            action === 'quote'
+                              ? quoteFromRef.current({ id: item.id, own: true }, words)
+                              : openMessageSheet(item.id, true, item.text)
+                    }
+                  >
+                    <UserMessageText text={item.text} pillsMeta={item.pillsMeta} />
+                  </TextMenuContext.Provider>
+                )}
                 {delivery && (
                   <Text style={[styles.deliveryText, delivery.state === 'failed' && styles.deliveryFailed]}>
                     {delivery.label}
@@ -1588,6 +1604,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
               thread={markdownThread}
               onFollowUp={item.id === followUpId ? takeFollowUp : undefined}
               onLongPress={(text, part, onClosed) => openMessageSheet(item.id, false, text, part, onClosed)}
+              onQuoteWords={(words) => quoteFromRef.current({ id: item.id, own: false }, words)}
             />
           )
         case 'tool':
@@ -2093,7 +2110,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
 
       <MessageSheet
         target={messageTarget}
-        onQuote={quoteMessage}
+        onQuote={(text) => quotedRef.current && quoteFrom(quotedRef.current, text)}
         onAttach={attachHeld}
         onClose={() => setMessageTarget(null)}
       />
