@@ -2,25 +2,25 @@ appId: app.tn07.switchboard
 ---
 - launchApp:
     stopApp: true
-- extendedWaitUntil: { visible: 'Try the demo|Back to the demo', timeout: 180000 }
+- extendedWaitUntil: { visible: { id: try-demo }, timeout: 180000 }
 - takeScreenshot: start-1-quote
-- tapOn: 'Try the demo|Back to the demo'
-- extendedWaitUntil: { visible: Run the test suite after the fix, timeout: 90000 }
-- tapOn: Run the test suite after the fix
-- extendedWaitUntil: { visible: Found it.*, timeout: 90000 }
+- tapOn: { id: try-demo }
+- extendedWaitUntil: { visible: '.*Run the test suite after the fix.*', timeout: 90000 }
+- tapOn: '.*Run the test suite after the fix.*'
+- extendedWaitUntil: { visible: '.*Found it.*', timeout: 90000 }
 - waitForAnimationToEnd
 - takeScreenshot: 1-chat
-- longPressOn: Found it.*
+- longPressOn: '.*Found it.*'
 - takeScreenshot: 2-words-held
 - tapOn: Quote
 - waitForAnimationToEnd
 - takeScreenshot: 3-quoted
-- longPressOn: A paragraph with.*
+- longPressOn: '.*A paragraph with.*'
 - takeScreenshot: 3b-styled-held
-- scrollUntilVisible: { element: The invoice total is off.*, direction: UP }
-- longPressOn: The invoice total is off.*
+- scrollUntilVisible: { element: '.*The invoice total is off.*', direction: UP }
+- longPressOn: '.*The invoice total is off.*'
 - takeScreenshot: 4-own-held
 - tapOn: Whole message
 - waitForAnimationToEnd
 - takeScreenshot: 5-whole
-- assertVisible: Fork from here|Select text
+- assertVisible: '.*(Fork from here|Select text).*'
