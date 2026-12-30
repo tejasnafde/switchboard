@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "phone-message-quotes",
-  "summary": "On Android a hold picks what is under the finger: words are selected in the message, across paragraphs, and the phone's own text menu offers Quote, Copy, Whole message and Fork; a table, code block, diagram or chart is picked whole and quoted as its source under its name ('Table, 2 rows'); a photo in your message is attached again; anywhere else opens the whole message's sheet. On iOS a long press on a table, code block, diagram, chart or sent photo outlines it and opens a sheet for just that part, with the same names and text as Android and a Whole message row; on the rest of a user message or an agent reply it opens the message's sheet: Quote in message, Select text, Copy and Fork from here (fork only for a message with a stored id). Select text shows the message's plain text in one selectable field and quotes only what is selected. A quote is a removable chip in the composer and can be sent without typed text. It uses the desktop's Cmd+L format: '> from <agent>: \"...\"' lines before the typed text, and a chat-message chip with the source chat and message ids, so the desktop's Go to source opens the quoted message. The format lives in src/shared/chat-quote.ts, with a Kotlin port checked by the same fixture.",
+  "summary": "On Android a hold picks what is under the finger: words are selected in the message, across paragraphs, and the phone's own text menu offers Quote, Copy, Whole message and Fork; a table, code block, diagram or chart is picked whole and quoted as its source under its name ('Table, 2 rows'); a photo in your message is attached again; anywhere else opens the whole message's sheet. On iOS a hold on words selects them in the message, one paragraph or list item at a time, and the phone's own text menu adds Quote and Whole message (fork is in the sheet Whole message opens); a message of yours that holds chips or still waits to be sent keeps opening its sheet instead. A long press on a table, code block, diagram, chart or sent photo outlines it and opens a sheet for just that part, with the same names and text as Android and a Whole message row; on the space around the words it opens the message's sheet: Quote in message, Select text, Copy and Fork from here (fork only for a message with a stored id). Select text shows the message's plain text in one selectable field and quotes only what is selected. A quote is a removable chip in the composer and can be sent without typed text. It uses the desktop's Cmd+L format: '> from <agent>: \"...\"' lines before the typed text, and a chat-message chip with the source chat and message ids, so the desktop's Go to source opens the quoted message. The format lives in src/shared/chat-quote.ts, with a Kotlin port checked by the same fixture.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -17,6 +17,10 @@
       "evidence": [
         "apps/mobile/src/components/MessageSheet.tsx",
         "apps/mobile/src/components/HoldBlock.tsx",
+        "apps/mobile/src/components/MessageText.tsx",
+        "apps/mobile/src/components/__tests__/MessageText.test.tsx",
+        "apps/mobile/src/lib/text-menu.ts",
+        "apps/mobile/modules/text-menu/ios/SwitchboardTextMenuModule.swift",
         "apps/mobile/src/components/Markdown.tsx",
         "apps/mobile/src/components/ChatVisual.tsx",
         "apps/mobile/src/components/ImageAttachments.tsx",
@@ -74,7 +78,7 @@
       "evidence": [
         "CHANGELOG.md"
       ],
-      "reason": "Ships with the next Android and iOS releases; no backend update is needed."
+      "reason": "Ships with the next Android and iOS releases; no backend update is needed. Selecting words on iOS adds native code, so it needs a new App Store or TestFlight build: the fingerprint runtimeVersion keeps the update from older installs, which keep the sheet."
     }
   },
   "verification": {
@@ -83,7 +87,8 @@
       "apps/mobile jest MessageSheet.test.tsx: whole message, selected part, nothing selected, copy, fork only when possible.",
       "Android MessageActionsUiTest (Robolectric): held words and a selection over two paragraphs through the phone's text menu, a table, a code block, a diagram, a sent photo, the whole message, own message as 'you', no fork without a stored id, a link in a reply still opens, and pictures of each.",
       "Android ChatQuoteTest, OutboxRemoteSenderTest, ThreadSessionCoordinatorTest: the fixture, the wire body with source ids, no expiry, and a send with only a quote.",
-      "apps/mobile jest feed-items.test.tsx and MessageSheet.test.tsx: a held table and code block hand over their source, a held part is quoted under its name, its copy is only its source, Whole message goes on to the message, a held picture is attached."
+      "apps/mobile jest feed-items.test.tsx and MessageSheet.test.tsx: a held table and code block hand over their source, a held part is quoted under its name, its copy is only its source, Whole message goes on to the message, a held picture is attached.",
+      "apps/mobile jest MessageText.test.tsx: selected words are quoted from their own message, Whole message opens the sheet, styled and linked words stay in one native text, and text stays plain where a hold does nothing."
     ],
     "hardware": [],
     "notExercised": [
