@@ -1,14 +1,13 @@
 appId: app.tn07.switchboard
 ---
 - launchApp:
-    clearState: true
-    permissions: { all: deny }
-- waitForAnimationToEnd
-- takeScreenshot: 0-start
-- tapOn: Try the demo
-- extendedWaitUntil: { visible: Run the test suite after the fix, timeout: 20000 }
+    stopApp: true
+- extendedWaitUntil: { visible: 'Try the demo|Back to the demo', timeout: 180000 }
+- takeScreenshot: start-1-quote
+- tapOn: 'Try the demo|Back to the demo'
+- extendedWaitUntil: { visible: Run the test suite after the fix, timeout: 90000 }
 - tapOn: Run the test suite after the fix
-- extendedWaitUntil: { visible: Found it.*, timeout: 20000 }
+- extendedWaitUntil: { visible: Found it.*, timeout: 90000 }
 - waitForAnimationToEnd
 - takeScreenshot: 1-chat
 - longPressOn: Found it.*
