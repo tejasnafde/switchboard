@@ -1,0 +1,16 @@
+appId: app.tn07.switchboard
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil: { visible: { id: try-demo }, timeout: 180000 }
+- tapOn: { id: try-demo }
+- extendedWaitUntil: { visible: '.*Run the test suite after the fix.*', timeout: 90000 }
+- tapOn: '.*Run the test suite after the fix.*'
+- extendedWaitUntil: { visible: '.*APPROVAL NEEDED.*', timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 8000 }
+- longPressOn: { point: '40%,26%' }
+- takeScreenshot: 4-styled-held
+- tapOn: Whole message
+- waitForAnimationToEnd: { timeout: 8000 }
+- takeScreenshot: 5-whole
+- assertVisible: '.*(Fork from here|Select text).*'

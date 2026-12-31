@@ -3,24 +3,14 @@ appId: app.tn07.switchboard
 - launchApp:
     stopApp: true
 - extendedWaitUntil: { visible: { id: try-demo }, timeout: 180000 }
-- takeScreenshot: start-1-quote
 - tapOn: { id: try-demo }
 - extendedWaitUntil: { visible: '.*Run the test suite after the fix.*', timeout: 90000 }
 - tapOn: '.*Run the test suite after the fix.*'
-- extendedWaitUntil: { visible: '.*Found it.*', timeout: 90000 }
-- waitForAnimationToEnd
+- extendedWaitUntil: { visible: '.*APPROVAL NEEDED.*', timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 8000 }
 - takeScreenshot: 1-chat
-- longPressOn: '.*Found it.*'
+- longPressOn: { point: '15%,62%' }
 - takeScreenshot: 2-words-held
 - tapOn: Quote
-- waitForAnimationToEnd
+- waitForAnimationToEnd: { timeout: 8000 }
 - takeScreenshot: 3-quoted
-- longPressOn: '.*A paragraph with.*'
-- takeScreenshot: 3b-styled-held
-- scrollUntilVisible: { element: '.*The invoice total is off.*', direction: UP }
-- longPressOn: '.*The invoice total is off.*'
-- takeScreenshot: 4-own-held
-- tapOn: Whole message
-- waitForAnimationToEnd
-- takeScreenshot: 5-whole
-- assertVisible: '.*(Fork from here|Select text).*'
