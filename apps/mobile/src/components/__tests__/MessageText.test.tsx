@@ -64,6 +64,7 @@ describe('words selected in a message', () => {
     const parts = words(view)[0].findAll((n) => (n.type as unknown) === 'RNUITextViewChild')
     expect(parts.map((n) => n.props.text).join('')).toBe('A bold link code')
     expect(words(view)[0].props.onStartShouldSetResponder()).toBe(true)
+    expect(words(view)[0].props.accessibilityLabel).toBe('A bold link code')
   })
 
   it('keeps the cells of a table plain, a hold picks the table', () => {
