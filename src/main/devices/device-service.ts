@@ -647,8 +647,19 @@ export class DeviceService {
     const auto = await this.readRotation(device, 'accelerometer_rotation')
     const turn = await this.readRotation(device, 'user_rotation')
     const entry = { turn: auto === '1' ? 0 : Number(turn), before: { auto, turn } }
-    this.turned.set(device.id, entry)
+    if (this.attached(device.id)) this.turned.set(device.id, entry)
     return entry
+  }
+
+  /** After an agent turned it, so the owner's next turn goes on from there. */
+  private async noteTurn(device: FoundDevice): Promise<void> {
+    const entry = this.turned.get(device.id)
+    if (!entry) return
+    try {
+      entry.turn = Number(await this.readRotation(device, 'user_rotation'))
+    } catch (err) {
+      log.warn('could not read how the phone is turned', err)
+    }
   }
 
   private async readRotation(device: FoundDevice, key: string): Promise<string> {
@@ -1024,14 +1035,18 @@ export class DeviceService {
       // The control tool turns auto-rotate off and leaves it off.
       const turns = control.command === 'orientation' && device.kind === 'android-phone'
       if (turns) await this.rememberRotation(device)
-      let done = command.signal.aborted ? STOPPED : await run(control)
+      // The waits above and below leave room for a Stop or a close.
+      const may = (): boolean => !command.signal.aborted && this.mayUse(device.id, chatId)
+      let done = may() ? await run(control) : STOPPED
       // Its session starts with the first snapshot and ends after a minute without use.
-      if (!command.signal.aborted && !done.ok && NO_SESSION.test(done.text)) {
-        const started = await run({ command: 'snapshot', args: ['-i'], class: 'observe' })
-        if (!command.signal.aborted && started.ok) done = await run(control)
+      if (!done.ok && NO_SESSION.test(done.text) && may()) {
+        const screen = await run({ command: 'snapshot', args: ['-i'], class: 'observe' })
+        // An @ref from before could name something else in the new session.
+        if (screen.ok && control.args.some((arg) => arg.startsWith('@')))
+          done = { ok: false, text: `Nothing was done: the @refs were old. This is the screen now.\n${screen.text}` }
+        else if (screen.ok && may()) done = await run(control)
       }
-      const turned = turns && this.turned.get(device.id)
-      if (turned) turned.turn = Number(await this.readRotation(device, 'user_rotation'))
+      if (turns) await this.noteTurn(device)
       if (!command.signal.aborted) {
         void this.showTap(device, done.text)
         return done
