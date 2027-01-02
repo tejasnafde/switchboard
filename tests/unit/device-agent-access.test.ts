@@ -847,3 +847,64 @@ it('the card says what matters in the six lines an iPhone shows', () => {
   ])
   expect(consentCardText(access, 'no')).not.toContain('in your hand')
 })
+
+describe('a command on a device', () => {
+  const NO_SESSION = { ok: false, text: 'Error (SESSION_NOT_FOUND): No active session "sb-1". Not dispatched.' }
+
+  it('starts the session itself when the control tool has none, then runs once more', async () => {
+    await allow('always')
+    fake.replies = [NO_SESSION]
+    expect(await control('home')).toEqual({ isError: false, text: 'done' })
+    expect(fake.events.map((e) => e.split(' ').slice(3).join(' '))).toEqual(['home', 'snapshot -i', 'home'])
+  })
+
+  it('is not run again after any other failure, or when the session does not start', async () => {
+    await allow('always')
+    fake.replies = [{ ok: false, text: 'Error (COMMAND_FAILED): lost the device' }]
+    expect((await control('home')).isError).toBe(true)
+    expect(fake.events).toHaveLength(1)
+    fake.events.length = 0
+    fake.replies = [NO_SESSION, { ok: false, text: 'no snapshot' }]
+    expect((await control('home')).text).toBe(NO_SESSION.text)
+    expect(fake.events).toHaveLength(2)
+  })
+
+  it('does not act on an old @ref in a new session, and shows the screen instead', async () => {
+    await allow('always')
+    fake.replies = [NO_SESSION, { ok: true, text: '@e5 Delete' }]
+    const pressed = await control('press', ['@e5'])
+    expect(pressed.isError).toBe(true)
+    expect(pressed.text).toContain('Nothing was done')
+    expect(pressed.text).toContain('@e5 Delete')
+    expect(fake.events.filter((e) => e.includes(' press '))).toHaveLength(1)
+  })
+
+  it('does not turn a phone that was closed while its rotation was read', async () => {
+    fake.phones = [REAL]
+    const phone = (await fake.service.state()).devices[0].id
+    await call('device_open', { device: phone })
+    await approve({ deviceScope: 'once' })
+    const { device } = await fake.service.facts('chat-a', 'sandbox', phone)
+    const parsed = parseDeviceControl('orientation', ['landscape-left'])
+    if (!parsed.ok) throw new Error('unexpected')
+    fake.events.length = 0
+    const turning = fake.service.runForAgent(device!, 'chat-a', parsed.control)
+    await fake.service.closeForAgent(phone, 'chat-a')
+    expect((await turning).ok).toBe(false)
+    expect(fake.events.filter((e) => e.startsWith('control chat-a'))).toEqual([])
+  })
+
+  it('gives a phone its auto-rotate back after an agent turned it', async () => {
+    fake.phones = [REAL]
+    const phone = (await fake.service.state()).devices[0].id
+    await call('device_open', { device: phone })
+    await approve({ deviceScope: 'once' })
+    await call('device_control', { device: phone, command: 'orientation', args: ['landscape-left'] })
+    fake.adb.length = 0
+    await call('device_close', { device: phone })
+    expect(fake.adb.filter((line) => line.includes('settings put'))).toEqual([
+      '-s HW1 shell settings put system user_rotation 0',
+      '-s HW1 shell settings put system accelerometer_rotation 1',
+    ])
+  })
+})

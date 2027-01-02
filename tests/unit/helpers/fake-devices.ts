@@ -45,6 +45,8 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
     notes: [] as Array<[string, string]>,
     /** What a control command prints. */
     says: 'done',
+    /** Control replies used up first, before `says`. */
+    replies: [] as Array<{ ok: boolean; text: string }>,
     shapes: [] as unknown[],
     /** `adb devices` fails. */
     failing: false,
@@ -83,7 +85,7 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
         fake.control(),
         new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve())),
       ])
-      return { ok: true, text: fake.says }
+      return fake.replies.shift() ?? { ok: true, text: fake.says }
     },
     stop: async () => void events.push('control stop'),
   }

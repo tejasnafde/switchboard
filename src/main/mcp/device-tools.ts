@@ -241,7 +241,11 @@ export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
         if (!gate.ok) return gate.result
         try {
           const shot = await deps.devices.screenshotForAgent(gate.device, deps.chatId())
-          return { content: [{ type: 'image', data: shot.data.toString('base64'), mimeType: shot.mimeType }] }
+          const image = { type: 'image' as const, data: shot.data.toString('base64'), mimeType: shot.mimeType }
+          // A simulator is tapped in points, so its pixels would mislead.
+          if (gate.device.kind === 'ios-simulator' || !shot.width) return { content: [image] }
+          const text = `The screen is ${shot.width} x ${shot.height}; taps and swipes use those pixels. The picture may be smaller.`
+          return { content: [image, { type: 'text', text }] }
         } catch (err) {
           log.warn('a screenshot for an agent failed', err)
           return toolText(`No screenshot: ${err instanceof Error ? err.message : String(err)}`, true)
@@ -254,6 +258,7 @@ export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
         'Run one command on an open device. Start with "snapshot" and args ["-i"]: it lists what is on screen with ' +
         '@refs. Then for example press ["@e5","--settle"], fill ["@e3","text","--settle"], type ["text"], ' +
         'scroll ["down"], swipe [x1,y1,x2,y2], back, home, wait ["text","Done"], apps, open ["com.example.app"]. ' +
+        'Every action makes the @refs old: take a new snapshot before the next one. ' +
         'open, install and reinstall may ask the user first.',
       inputSchema: {
         type: 'object',

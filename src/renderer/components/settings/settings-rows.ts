@@ -366,6 +366,7 @@ const ROWS = {
       "Agents ask first. Screenshots go to the chat's model provider.",
       [
         'Off: agents have no device tools. A real phone is asked again in every chat.',
+        'A chat whose agent is already running gets the tools the next time that agent starts.',
         'An emulator or simulator can be always allowed and is then listed here.',
       ],
     ),
