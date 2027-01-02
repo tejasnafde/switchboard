@@ -115,7 +115,7 @@ function QueuedChip({
   return (
     <span
       data-queued-chip={messageId}
-      title={error ?? turn.failed ?? turn.text}
+      title={[error ?? turn.failed, turn.text].filter(Boolean).join('\n\n')}
       className={cn(
         'inline-flex min-w-0 items-center gap-[5px] rounded-[4px] bg-[var(--bg-tertiary)] pr-[2px] pl-[6px] text-[12px] text-[var(--text-secondary)]',
         expanded ? 'max-w-full py-[6px]' : 'h-[20px] max-w-[70%]',
@@ -125,9 +125,16 @@ function QueuedChip({
         <ClockIcon size={11} />
       </span>
       <span
-        className={cn('min-w-0 text-[var(--text-primary)]', expanded ? 'whitespace-pre-wrap break-words' : 'truncate')}
+        data-queue-error={error && !expanded ? '' : undefined}
+        role={error && !expanded ? 'status' : undefined}
+        className={cn(
+          'min-w-0',
+          expanded ? 'whitespace-pre-wrap break-words' : 'truncate',
+          error && !expanded ? 'text-[var(--text-error)]' : 'text-[var(--text-primary)]',
+        )}
       >
-        {expanded ? turn.text : firstLine}
+        {/* One line has room for one of them; the title has the error too. */}
+        {expanded ? turn.text : (error ?? firstLine)}
       </span>
       <span aria-hidden className="mx-[1px] h-[10px] w-px shrink-0 bg-[var(--border)]" />
       {showPromote && (
@@ -148,7 +155,7 @@ function QueuedChip({
       >
         <CloseIcon size={10} />
       </ChipAction>
-      {error && (
+      {error && expanded && (
         <span data-queue-error role="status" className="min-w-0 text-[var(--text-error)]">
           {error}
         </span>
@@ -177,7 +184,7 @@ function ResumeQueue({ sessionId, messageId }: { sessionId: string; messageId: s
         <ArrowUpIcon size={10} />
       </ChipAction>
       {error && (
-        <span data-queue-error role="status" className="min-w-0 text-[var(--text-error)]">
+        <span data-queue-error role="status" className="min-w-0 truncate text-[var(--text-error)]" title={error}>
           {error}
         </span>
       )}

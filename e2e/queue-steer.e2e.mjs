@@ -24,7 +24,7 @@ const mk = (p) => {
   return d
 }
 process.on('exit', () => {
-  for (const d of scratch) rmSync(d, { recursive: true, force: true })
+  for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 const userData = mk('sb-queue-ud-')
 const project = realpathSync(mk('sb-queue-proj-'))
@@ -87,21 +87,20 @@ try {
   await editor.click()
   await win.keyboard.type('first message')
   await win.keyboard.press('Enter')
+  // The round button sends only while there is text; without it, it stops.
+  await win.getByRole('button', { name: 'Stop', exact: true }).waitFor({ timeout: 15_000 })
+  check('a round Stop button shows while running', true)
+  await editor.click()
+  await win.keyboard.type('queued message')
   const send = win.getByRole('button', { name: 'Steer', exact: true })
   await send.waitFor({ timeout: 15_000 })
   check('while running, the send button steers', true)
   const tooltip = await send.getAttribute('title')
   check('its tooltip names both keys', tooltip === 'Steer (Enter) · Queue (⌥Enter)', String(tooltip))
   check(
-    'a round Stop button shows while running',
-    (await win.getByRole('button', { name: 'Stop', exact: true }).count()) === 1,
-  )
-  check(
     'there is no separate Queue button',
     (await win.getByRole('button', { name: 'Queue', exact: true }).count()) === 0,
   )
-  await editor.click()
-  await win.keyboard.type('queued message')
   await win.keyboard.press('Alt+Enter')
   // The backend holds it: both messages show at once, and a second turn runs
   // after the first. Two turn completions in a row prove it was not steered.
@@ -170,6 +169,31 @@ try {
   await win.keyboard.press('Alt+Enter')
   const cancelRow = win.locator('[data-queued-follow-ups]')
   await cancelRow.waitFor({ timeout: 5000 })
+
+  // An action that fails shows its reason on the one line of the row.
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'provider:cancel-queued-turn'
+    const real = ipcMain._invokeHandlers.get(channel)
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, () => {
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, real)
+      return { ok: false, reason: 'not-found', message: 'This message already started.' }
+    })
+  })
+  const before = await cancelRow.boundingBox()
+  await cancelRow.getByRole('button', { name: 'Take back', exact: true }).click()
+  const reason = cancelRow.getByText('This message already started.')
+  await reason.waitFor({ timeout: 5000 })
+  const [row, text] = [await cancelRow.boundingBox(), await reason.boundingBox()]
+  check('a failed action keeps the row one line', row.height === before.height && text.height <= 20, `${text.height}`)
+  if (process.env.SB_SHOTS_DIR)
+    for (const theme of ['dark', 'light']) {
+      await win.evaluate((t) => (document.documentElement.className = `theme-${t}`), theme)
+      await win.waitForTimeout(250)
+      await win.screenshot({ path: join(process.env.SB_SHOTS_DIR, `queue-error-${theme}.png`) })
+    }
+
   await cancelRow.getByRole('button', { name: 'Take back', exact: true }).click()
   const removed = await win
     .locator('.message-bubble', { hasText: 'take this back' })
