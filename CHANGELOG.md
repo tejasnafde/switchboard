@@ -9,6 +9,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Pictures in an agent's reply show up (all apps).** When an agent puts a screenshot or another picture file in its reply, you now see it. The desktop showed nothing and the phones only a link. On a phone, tap it to open it or hold it to quote it. Phones need the computer to be on this version.
 
 ### Changed
+- **Native Android 0.6.4 (versionCode 34).** Test on internal before production promotion.
 - **The Android app is smaller and starts sooner.** The release build drops code it never uses and the phone prepares the app's own code when it installs.
 - **The iPhone app starts with less work.** Only the machines list loads at launch; the other screens load just after it.
 - **Chats use less of the iPhone while an agent writes.** Saved chats were packed for storage up to 20 times a second. That now happens every two seconds and when you leave the app.
