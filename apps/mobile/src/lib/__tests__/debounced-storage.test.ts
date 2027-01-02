@@ -16,7 +16,9 @@ afterEach(() => jest.useRealTimers())
 test('many saves in one window serialize once, with the newest value', async () => {
   const inner = disk()
   const storage = createDebouncedStorage<{ n: number }>(inner)
-  const toJSON = jest.fn(() => ({ n: 40 }))
+  const toJSON = jest.fn(function (this: { n: number }) {
+    return { n: this.n }
+  })
   for (let n = 0; n < 40; n++) storage.setItem('k', { state: { n, toJSON } as { n: number }, version: 1 })
   expect(toJSON).not.toHaveBeenCalled()
 
@@ -24,7 +26,7 @@ test('many saves in one window serialize once, with the newest value', async () 
 
   expect(toJSON).toHaveBeenCalledTimes(1)
   expect(inner.setItem).toHaveBeenCalledTimes(1)
-  expect(await storage.getItem('k')).toEqual({ state: { n: 40 }, version: 1 })
+  expect(await storage.getItem('k')).toEqual({ state: { n: 39 }, version: 1 })
 })
 
 test('a read before the write lands gets the pending value', async () => {
