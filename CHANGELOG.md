@@ -14,6 +14,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **The iPhone app starts with less work.** Only the machines list loads at launch; the other screens load just after it.
 - **Chats use less of the iPhone while an agent writes.** Saved chats were packed for storage up to 20 times a second. That now happens every two seconds and when you leave the app.
 - **The iPhone app reconnects when the network changes.** Moving between Wi-Fi and mobile data could leave a dead connection for up to 40 seconds.
+- **A second chat can use a phone after the first one is done (desktop).** While you had the phone open in the Device tab, the first chat kept its hold on it and the next one was refused.
 - **Agents use a phone in the Device tab with fewer slips (desktop).** A phone an agent turned gets its own auto-rotate setting back when the device is closed. The first command after opening a device no longer fails, and a screenshot says which screen size taps use.
 - **Show more on thinking text appears only when there is more (Android and iOS).** It was always there. A one-word chat title on Android is no longer broken in the middle.
 - **Native Android 0.6.3 (versionCode 33).** Test on internal before production promotion.

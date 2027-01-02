@@ -879,6 +879,15 @@ describe('a command on a device', () => {
     expect(fake.events.filter((e) => e.includes(' press '))).toHaveLength(1)
   })
 
+  it('lets go of a device the owner has open too, so the next chat can use it', async () => {
+    await fake.service.attach(EMULATOR)
+    await allow('always')
+    await control('home')
+    fake.events.length = 0
+    await call('device_close', { device: EMULATOR })
+    expect(fake.events).toEqual(['control stop'])
+  })
+
   it('does not turn a phone that was closed while its rotation was read', async () => {
     fake.phones = [REAL]
     const phone = (await fake.service.state()).devices[0].id
