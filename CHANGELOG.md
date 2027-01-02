@@ -9,6 +9,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Pictures in an agent's reply show up (all apps).** When an agent puts a screenshot or another picture file in its reply, you now see it. The desktop showed nothing and the phones only a link. On a phone, tap it to open it or hold it to quote it. Phones need the computer to be on this version.
 
 ### Changed
+- **Queued messages leave the row once Claude has read them (all apps).** Claude answers every waiting message in one turn, but only the first one left the row. The others stayed there, could not be sent or taken back, and the chat could look busy after it was done. An error on a queued message also no longer breaks the row.
 - **Native Android 0.6.4 (versionCode 34).** Test on internal before production promotion.
 - **The Android app is smaller and starts sooner.** The release build drops code it never uses and the phone prepares the app's own code when it installs.
 - **The iPhone app starts with less work.** Only the machines list loads at launch; the other screens load just after it.

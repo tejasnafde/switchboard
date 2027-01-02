@@ -1754,6 +1754,25 @@ export class ClaudeAdapter implements ProviderAdapter {
   }
 
   /**
+   * The CLI answers every message that waited in one turn. The head started
+   * that turn; the others it names joined it, and no result of their own
+   * comes. Any frame of the turn can name them, its result at the latest.
+   */
+  private joinQueuedTurns(threadId: string, active: ActiveSession, msg: SDKMessage): void {
+    const frame = msg as { parent_tool_use_id?: string | null; user_message_uuids?: string[] }
+    const stamped = frame.user_message_uuids
+    if (!stamped || frame.parent_tool_use_id) return
+    // Which message started this turn is not settled yet.
+    if (active.turnStartedAt == null || active.awaitingNextTurn || active.startAfterWithdraw) return
+    const joined = active.queuedTurns.filter((turn) => !turn.held && stamped.includes(turn.uuid))
+    if (joined.length === 0) return
+    active.queuedTurns = active.queuedTurns.filter((turn) => !joined.includes(turn))
+    log.info(`${joined.length} more queued message(s) joined the turn on ${threadId}`)
+    for (const turn of joined)
+      if (turn.id) active.onEvent({ type: 'turn.dequeued', threadId, messageId: turn.id, reason: 'promoted' })
+  }
+
+  /**
    * The query cannot run the queued messages any more. Discard them and end
    * each accepted turn, so the registry does not wait for them forever. A
    * later send starts a fresh prompt queue.
@@ -2230,6 +2249,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     countToolBrackets(msg, active.watchdog, Date.now())
     if (usesTimerTool(msg)) active.timerToolUsed = true
     if (msg.type === 'stream_event') this.noteTurnStart(threadId, active, msg)
+    this.joinQueuedTurns(threadId, active, msg)
     switch (msg.type) {
       case 'system': {
         const sys = msg as SDKMessage & Record<string, unknown>

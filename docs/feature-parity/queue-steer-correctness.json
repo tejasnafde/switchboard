@@ -13,11 +13,15 @@
     },
     "reactNativeIos": {
       "status": "implemented",
-      "evidence": ["apps/mobile/src/lib/held-turns.ts"]
+      "evidence": [
+        "apps/mobile/src/lib/held-turns.ts"
+      ]
     },
     "nativeAndroid": {
       "status": "implemented",
-      "evidence": ["apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt"]
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt"
+      ]
     },
     "sharedBackendApi": {
       "status": "implemented",
@@ -43,15 +47,21 @@
     },
     "updateRelease": {
       "status": "implemented",
-      "evidence": ["CHANGELOG.md", "src/shared/provider-events.ts"],
+      "evidence": [
+        "CHANGELOG.md",
+        "src/shared/provider-events.ts"
+      ],
       "notes": "Additive wire change: an optional newTurn flag on a running status event, which older clients ignore. Phones already render a held queue from turn.queue-held and the queued list, so Stop holding needs no phone release; only the Held hint copy changes (OTA for Expo, next APK for Android)."
     }
   },
   "verification": {
     "automated": [
-      "Vitest with fake adapters, a fake Codex app-server child and a mocked Claude SDK: Codex Stop holds the queue and a late turn/completed for the stopped turn neither ends the new turn nor starts the queue; Claude reports running while a queued turn runs, holds on Stop, resolves a late steer against a queued message from the first message_start stamp (and falls back to the queue head with no stamp), announces an unstarted turn with newTurn, and ends the running turn when the query crashes; OpenCode Stop holds; the registry counts a newTurn turn; forkBlockedByStatus allows error and exited; auto-link and the history scan link gh pr create output and acting gh pr or bbpr commands, and ignore prose, gh pr view, file reads and quoted bodies. Each fails without its fix."
+      "Vitest with fake adapters, a fake Codex app-server child and a mocked Claude SDK: Codex Stop holds the queue and a late turn/completed for the stopped turn neither ends the new turn nor starts the queue; Claude reports running while a queued turn runs, holds on Stop, resolves a late steer against a queued message from the first message_start stamp (and falls back to the queue head with no stamp), announces an unstarted turn with newTurn, and ends the running turn when the query crashes; OpenCode Stop holds; the registry counts a newTurn turn; forkBlockedByStatus allows error and exited; auto-link and the history scan link gh pr create output and acting gh pr or bbpr commands, and ignore prose, gh pr view, file reads and quoted bodies. Each fails without its fix.",
+      "tests/unit/claude-adapter-queue.test.ts: every message the Claude CLI answers in one turn leaves the queue, whether its first frame or only its result names them, and a later one stays. tests/unit/composer-notice-tray.test.ts: an action's error takes the place of the text on one line."
     ],
-    "hardware": [],
+    "hardware": [
+      "2027-01-02, real Claude CLI of the bundled SDK: three messages queued with priority later ran as one turn, and its frames and result named all three."
+    ],
     "notExercised": [
       "No live Claude, Codex or OpenCode CLI was run. That the bundled Claude CLI stamps user_message_uuid on the first message_start of a turn started by a steer is taken from the SDK type docs, not observed; without the stamp the old queue-head assumption applies.",
       "Codex sending turn/completed with status interrupted after turn/interrupt is assumed from app-server v2, as in the existing tests.",

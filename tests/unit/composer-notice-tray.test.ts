@@ -238,6 +238,26 @@ describe('notice list and dock', () => {
     resetHeldSendsForTests()
   })
 
+  it('shows the error of an action in place of the text, on one line', async () => {
+    const { QueuedFollowUps } = await import('../../src/renderer/components/chat/QueuedFollowUps')
+    const { useAgentStore } = await import('../../src/renderer/stores/agent-store')
+    useAgentStore.setState({ sessions: [] })
+    useAgentStore.getState().addSession({
+      id: 'late',
+      type: 'claude-code',
+      status: 'running',
+      queuedTurns: { q1: { threadId: 'late', messageId: 'q1', text: 'Retry', queuedAt: 1 } },
+    })
+    const answer = { ok: false, reason: 'not-found', message: 'This message already started.' }
+    vi.stubGlobal('api', { provider: { cancelQueuedTurn: async () => answer } })
+    act(() => root.render(createElement(QueuedFollowUps, { sessionId: 'late', provider: 'claude-code' })))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Take back"]')!.click())
+    const errors = container.querySelectorAll('[data-queue-error]')
+    expect([...errors].map((e) => e.textContent)).toEqual(['This message already started.'])
+    expect(errors[0].className).toContain('truncate')
+    vi.unstubAllGlobals()
+  })
+
   it('shows why the head queued message failed', async () => {
     const { QueuedFollowUps } = await import('../../src/renderer/components/chat/QueuedFollowUps')
     const { useAgentStore } = await import('../../src/renderer/stores/agent-store')

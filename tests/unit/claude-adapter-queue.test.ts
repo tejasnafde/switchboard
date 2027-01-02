@@ -575,6 +575,30 @@ describe('ClaudeAdapter keeps the queue and the turn state in step', () => {
     active.watchdog.turnEnded()
   })
 
+  it.each([
+    ['the first frame', (uuids: string[]) => messageStart(uuids)],
+    ['only the result', (uuids: string[]) => ({ ...result, user_message_uuids: uuids })],
+  ])('takes every message the CLI answers in one turn out of the queue, named by %s', async (_name, frame) => {
+    const { adapter, active, feed, events } = setup()
+    for (const id of ['remote_q1', 'remote_q2', 'remote_q3', 'remote_q4'])
+      await adapter.sendTurn('thread-1', id, undefined, undefined, 'queue', id)
+    const uuids = active.queuedTurns.slice(0, 3).map((t) => t.uuid)
+    feed(result)
+    feed(frame(uuids))
+    expect(
+      events()
+        .filter((e) => e.type === 'turn.dequeued')
+        .map((e) => [e.messageId, e.reason]),
+    ).toEqual([
+      ['remote_q1', 'started'],
+      ['remote_q2', 'promoted'],
+      ['remote_q3', 'promoted'],
+      // The next turn, when this one ended.
+      ...(_name === 'only the result' ? [['remote_q4', 'started']] : []),
+    ])
+    active.watchdog.turnEnded()
+  })
+
   it('assumes the queued message runs when the CLI stamps nothing', async () => {
     const { adapter, active, feed, events } = setup()
     await adapter.sendTurn('thread-1', 'queued', undefined, undefined, 'queue', 'remote_q1')

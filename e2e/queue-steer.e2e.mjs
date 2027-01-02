@@ -170,6 +170,31 @@ try {
   await win.keyboard.press('Alt+Enter')
   const cancelRow = win.locator('[data-queued-follow-ups]')
   await cancelRow.waitFor({ timeout: 5000 })
+
+  // An action that fails shows its reason on the one line of the row.
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'provider:cancel-queued-turn'
+    const real = ipcMain._invokeHandlers.get(channel)
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, () => {
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, real)
+      return { ok: false, reason: 'not-found', message: 'This message already started.' }
+    })
+  })
+  const before = await cancelRow.boundingBox()
+  await cancelRow.getByRole('button', { name: 'Take back', exact: true }).click()
+  const reason = cancelRow.getByText('This message already started.')
+  await reason.waitFor({ timeout: 5000 })
+  const [row, text] = [await cancelRow.boundingBox(), await reason.boundingBox()]
+  check('a failed action keeps the row one line', row.height === before.height && text.height <= 20, `${text.height}`)
+  if (process.env.SB_SHOTS_DIR)
+    for (const theme of ['dark', 'light']) {
+      await win.evaluate((t) => (document.documentElement.className = `theme-${t}`), theme)
+      await win.waitForTimeout(250)
+      await win.screenshot({ path: join(process.env.SB_SHOTS_DIR, `queue-error-${theme}.png`) })
+    }
+
   await cancelRow.getByRole('button', { name: 'Take back', exact: true }).click()
   const removed = await win
     .locator('.message-bubble', { hasText: 'take this back' })
