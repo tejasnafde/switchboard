@@ -941,6 +941,9 @@ export class DeviceService {
     use.once.delete(chatId)
     this.noLongerDrives(id, chatId)
     await this.release(id)
+    // The control tool keeps a device for the chat that used it, also when the owner has it beside the chat.
+    // Another chat's session starts again with its next snapshot; one that runs a command is left alone.
+    if (![...this.agents.values()].some((other) => other.running.size > 0)) await this.stopControl()
   }
 
   /** The user pressed Stop in the chat: what it runs on a device ends, and it may go on in a later turn. */
