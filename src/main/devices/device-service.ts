@@ -127,6 +127,18 @@ interface AgentUse {
   told: Set<string>
 }
 
+type RotationBefore = { auto: string; turn: string }
+
+const STOPPED: ControlResult = { ok: false, text: 'Stopped before it ran.' }
+
+/** The control tool's refusal when it has no session yet; it says itself that nothing reached the device. */
+const NO_SESSION = /SESSION_NOT_FOUND[\s\S]*Not dispatched/
+
+/** The size is in the first chunk of every PNG. */
+function pngSize(png: Buffer): { width: number; height: number } {
+  return png.length >= 24 ? { width: png.readUInt32BE(16), height: png.readUInt32BE(20) } : { width: 0, height: 0 }
+}
+
 export class DeviceService {
   private readonly tools: DeviceTools
   private readonly hub: Pick<HubProcess, 'start' | 'stop'>
@@ -188,7 +200,7 @@ export class DeviceService {
   private installedBytes = 0
   private controlUsed = false
   /** Phones this panel turned: the turn, and the phone's own auto-rotate and turn to put back (null: nothing to). */
-  private readonly turned = new Map<string, { turn: number; before: { auto: string; turn: string } | null }>()
+  private readonly turned = new Map<string, { turn: number; before: RotationBefore | null }>()
 
   constructor(private readonly deps: DeviceServiceDeps) {
     this.tools = deps.tools ?? new DeviceTools(deps.root)
@@ -621,21 +633,28 @@ export class DeviceService {
       return
     }
     // Settings, not `cmd window user-rotation`: Android 11 and older name that command differently.
-    const read = async (key: string): Promise<string> => {
-      const value = (await shell('settings', 'get', 'system', key)).toString('utf8').trim()
-      return /^[0-3]$/.test(value) ? value : '0'
-    }
-    let entry = this.turned.get(id)
-    if (!entry) {
-      const before = { auto: await read('accelerometer_rotation'), turn: await read('user_rotation') }
-      entry = { turn: before.auto === '1' ? 0 : Number(before.turn), before }
-      // Kept before the first write: when the second one fails, the phone still gets its own values back.
-      this.turned.set(id, entry)
-    }
+    const entry = await this.rememberRotation(device)
     const turn = (entry.turn + 1) % 4
     await shell('settings', 'put', 'system', 'accelerometer_rotation', '0')
     await shell('settings', 'put', 'system', 'user_rotation', String(turn))
     this.turned.set(id, { turn, before: entry.before })
+  }
+
+  /** Keeps a phone's own auto-rotate and turn before the first write, so a failed second one still puts them back. */
+  private async rememberRotation(device: FoundDevice): Promise<{ turn: number; before: RotationBefore | null }> {
+    const known = this.turned.get(device.id)
+    if (known) return known
+    const auto = await this.readRotation(device, 'accelerometer_rotation')
+    const turn = await this.readRotation(device, 'user_rotation')
+    const entry = { turn: auto === '1' ? 0 : Number(turn), before: { auto, turn } }
+    this.turned.set(device.id, entry)
+    return entry
+  }
+
+  private async readRotation(device: FoundDevice, key: string): Promise<string> {
+    const args = ['-s', device.address!, 'shell', 'settings', 'get', 'system', key]
+    const value = (await this.exec(this.platform!.adb!, args)).toString('utf8').trim()
+    return /^[0-3]$/.test(value) ? value : '0'
   }
 
   /** The owner's screenshot, full size. */
@@ -646,9 +665,7 @@ export class DeviceService {
 
   async capture(id: string): Promise<DeviceCapture> {
     const png = await this.screenshot(id)
-    // The size is in the first chunk of every PNG.
-    const [width, height] = png.length >= 24 ? [png.readUInt32BE(16), png.readUInt32BE(20)] : [0, 0]
-    return { png: new Uint8Array(png), width, height }
+    return { png: new Uint8Array(png), ...pngSize(png) }
   }
 
   memory(): ReturnType<typeof readMemory> {
@@ -935,7 +952,10 @@ export class DeviceService {
     }
   }
 
-  async screenshotForAgent(device: FoundDevice, chatId: string): Promise<{ data: Buffer; mimeType: string }> {
+  async screenshotForAgent(
+    device: FoundDevice,
+    chatId: string,
+  ): Promise<{ data: Buffer; mimeType: string; width: number; height: number }> {
     const png = await takeScreenshot(this.platform!, device, this.exec)
     // A Stop or a revoke while it was taken: the agent does not see it.
     if (!this.mayUse(device.id, chatId)) throw new Error(this.whyNot(device.id))
@@ -947,7 +967,7 @@ export class DeviceService {
       at: Date.now(),
       count: (this.shots.get(chatId)?.count ?? 0) + 1,
     })
-    return shot
+    return { ...shot, ...pngSize(png) }
   }
 
   latestShot(chatId: string): DeviceShot | null {
@@ -999,7 +1019,19 @@ export class DeviceService {
     log.info('agent device command', { command: control.command, id: device.id, chatId })
     try {
       const entry = this.tools.controlEntry()
-      const done = await this.control.run(entry, helperEnv(this.platform!, {}), device, chatId, control, command.signal)
+      const run = (next: DeviceControl): Promise<ControlResult> =>
+        this.control.run(entry, helperEnv(this.platform!, {}), device, chatId, next, command.signal)
+      // The control tool turns auto-rotate off and leaves it off.
+      const turns = control.command === 'orientation' && device.kind === 'android-phone'
+      if (turns) await this.rememberRotation(device)
+      let done = command.signal.aborted ? STOPPED : await run(control)
+      // Its session starts with the first snapshot and ends after a minute without use.
+      if (!command.signal.aborted && !done.ok && NO_SESSION.test(done.text)) {
+        const started = await run({ command: 'snapshot', args: ['-i'], class: 'observe' })
+        if (!command.signal.aborted && started.ok) done = await run(control)
+      }
+      const turned = turns && this.turned.get(device.id)
+      if (turned) turned.turn = Number(await this.readRotation(device, 'user_rotation'))
       if (!command.signal.aborted) {
         void this.showTap(device, done.text)
         return done

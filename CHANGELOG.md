@@ -13,6 +13,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **The iPhone app starts with less work.** Only the machines list loads at launch; the other screens load just after it.
 - **Chats use less of the iPhone while an agent writes.** Saved chats were packed for storage up to 20 times a second. That now happens every two seconds and when you leave the app.
 - **The iPhone app reconnects when the network changes.** Moving between Wi-Fi and mobile data could leave a dead connection for up to 40 seconds.
+- **Agents use a phone in the Device tab with fewer slips (desktop).** A phone an agent turned gets its own auto-rotate setting back when the device is closed. The first command after opening a device no longer fails, and a screenshot says which screen size taps use.
 - **Show more on thinking text appears only when there is more (Android and iOS).** It was always there. A one-word chat title on Android is no longer broken in the middle.
 - **Native Android 0.6.3 (versionCode 33).** Test on internal before production promotion.
 - **Tool steps have plain names (all apps).** A step showed its code name, such as `mcp__switchboard__list_agents`. It now reads "Check agents and usage", and a tool from another server reads like "Upcoming events · blr-events". A command starts at the part that does the work, past a first `cd` or `date`; open the row for all of it. The desktop's one-line summary also names loaded tools, agent checks and chats read.
