@@ -1,24 +1,32 @@
 /**
- * A zustand `persist` storage that writes at most once per window.
+ * A zustand `persist` storage that serializes and writes at most once per window.
  *
  * The chat store commits a batch every 50ms while an agent streams and
- * `persist` writes on every commit. This coalesces the DISK WRITE; `partialize`
- * and `JSON.stringify` still run per commit, above this layer.
+ * `persist` saves on every commit. Only the newest value is kept, and it is
+ * turned into JSON when the window ends, so the JS thread does that work once.
+ * Store values are replaced, never mutated, so a held one stays correct.
  *
- * Losing the last window on a hard kill is the trade. This caches something the
- * backend still owns; user intent lives in the outbox, which writes immediately.
+ * The app flushes as it goes to the background. Losing the last window on a
+ * hard kill is the trade. This caches something the backend still owns; user
+ * intent lives in the outbox, which writes immediately.
  */
-import type { StateStorage } from 'zustand/middleware'
+import type { PersistStorage, StateStorage, StorageValue } from 'zustand/middleware'
+import { createLogger } from '@shared/logger'
 
-export const DEFAULT_WRITE_DEBOUNCE_MS = 500
+const log = createLogger('lib:debounced-storage')
 
-export interface DebouncedStorage extends StateStorage {
-  /** Write anything pending right now. For teardown and tests. */
+export const DEFAULT_WRITE_DEBOUNCE_MS = 2_000
+
+export interface DebouncedStorage<S> extends PersistStorage<S> {
+  /** Write anything pending right now. */
   flush: () => Promise<void>
 }
 
-export function createDebouncedStorage(inner: StateStorage, debounceMs = DEFAULT_WRITE_DEBOUNCE_MS): DebouncedStorage {
-  const pending = new Map<string, string>()
+export function createDebouncedStorage<S>(
+  inner: StateStorage,
+  debounceMs = DEFAULT_WRITE_DEBOUNCE_MS,
+): DebouncedStorage<S> {
+  const pending = new Map<string, StorageValue<S>>()
   let timer: ReturnType<typeof setTimeout> | null = null
 
   async function flush(): Promise<void> {
@@ -29,7 +37,11 @@ export function createDebouncedStorage(inner: StateStorage, debounceMs = DEFAULT
     if (pending.size === 0) return
     const batch = [...pending]
     pending.clear()
-    await Promise.all(batch.map(([key, value]) => inner.setItem(key, value)))
+    try {
+      await Promise.all(batch.map(([key, value]) => inner.setItem(key, JSON.stringify(value))))
+    } catch (err) {
+      log.warn('cache write failed', err)
+    }
   }
 
   return {
@@ -37,14 +49,13 @@ export function createDebouncedStorage(inner: StateStorage, debounceMs = DEFAULT
       // A pending write is newer than anything on disk, so serve it. Otherwise
       // a rehydrate racing a write reads a stale value it then persists back.
       const queued = pending.get(key)
-      return queued ?? (await inner.getItem(key))
+      if (queued) return queued
+      const text = await inner.getItem(key)
+      return text === null ? null : (JSON.parse(text) as StorageValue<S>)
     },
     setItem: (key, value) => {
       pending.set(key, value)
       if (!timer) timer = setTimeout(() => void flush(), debounceMs)
-      // Resolves immediately. `persist` does not await this, and blocking a
-      // store commit on disk IO is what this exists to avoid.
-      return Promise.resolve()
     },
     removeItem: async (key) => {
       pending.delete(key)

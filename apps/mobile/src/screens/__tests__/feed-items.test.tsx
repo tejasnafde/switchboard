@@ -555,3 +555,19 @@ describe('holding a block of a reply', () => {
     expect(blocks(renderComponent(<TextItem item={item} />))).toEqual([])
   })
 })
+
+describe('thinking text', () => {
+  const thought = (text: string) =>
+    renderComponent(<TextItem item={{ kind: 'text', id: 'r', stream: 'reasoning', text, done: true } as TextRow} />)
+
+  it('has no Show more when nothing is hidden, whatever blank lines end it', () => {
+    const v = thought('I am reading the file.\n\n\n\n')
+    expect(v.texts()).toEqual(['I am reading the file.'])
+  })
+
+  it('opens a long one with Show more', () => {
+    const v = thought('word '.repeat(60))
+    press(v.root, 'Show more')
+    expect(v.texts()).toContain('Show less')
+  })
+})

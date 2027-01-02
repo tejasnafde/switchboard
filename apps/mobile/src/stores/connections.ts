@@ -39,7 +39,7 @@ import {
   saveConnectionToken,
 } from '../lib/secrets'
 import { noticeTurnCompletion, usePushStore } from './push'
-import { threadKey, useChatStore } from './chat'
+import { flushChatCache, threadKey, useChatStore } from './chat'
 import { useSavedProjectsStore } from './saved-projects'
 import { useRecentsStore } from './recents'
 import { acknowledgeAcceptedOrigin, drain as drainOutbox } from './outbox'
@@ -633,7 +633,14 @@ export function onAppBackground(fn: () => void): () => void {
  * failures, battery spent, and the backoff inflated so the first attempt after
  * signal returns is delayed by up to the cap. With it, losing signal parks the
  * retry and regaining it dials immediately.
+ *
+ * A move between Wi-Fi and cellular, or a return from no network, kills open
+ * sockets without a close frame, so every transport also checks its socket then.
  */
+const OFFLINE = 'offline'
+const networkRoute = (state: Network.NetworkState): string =>
+  state.isConnected === false ? OFFLINE : (state.type ?? 'unknown')
+
 export function installNetworkWatch(): () => void {
   const report = (reachable: boolean): void => {
     for (const client of clients.values()) client.transport.setOnline?.(reachable)
@@ -647,10 +654,26 @@ export function installNetworkWatch(): () => void {
   // working LAN. Undefined means the platform is still deciding, and treating
   // unknown as offline has the same failure.
   const reachable = (state: Network.NetworkState): boolean => state.isConnected !== false
+  let route: string | null = null
   void Network.getNetworkStateAsync()
-    .then((state) => report(reachable(state)))
+    .then((state) => {
+      route ??= networkRoute(state)
+      report(reachable(state))
+    })
     .catch((err: unknown) => log.warn('could not read the initial network state', err))
-  const sub = Network.addNetworkStateListener((state) => report(reachable(state)))
+  const sub = Network.addNetworkStateListener((state) => {
+    const next = networkRoute(state)
+    const moved = route !== null && next !== route
+    route = next
+    report(reachable(state))
+    // In the background the next foreground return checks the sockets anyway.
+    if (!moved || next === OFFLINE || AppState.currentState !== 'active') return
+    log.info('network route changed, checking sockets', { route: next })
+    for (const { transport } of clients.values()) {
+      if (transport.resume) transport.resume()
+      else transport.probe?.()
+    }
+  })
   return () => sub.remove()
 }
 
@@ -660,6 +683,7 @@ export function installLifecycleReconnect(): () => void {
     if (next === 'background') {
       backgroundedAt = Date.now()
       onBackground.forEach((fn) => fn())
+      void flushChatCache()
       return
     }
     if (next !== 'active') return

@@ -71,7 +71,8 @@ fun SwitchboardScaffold(
                             modifier = Modifier
                                 .semantics { heading() }
                                 .alpha(if (titleDimmed) DIMMED_TITLE_ALPHA else 1f),
-                            maxLines = titleMaxLines,
+                            // One long word would break in the middle on a second line.
+                            maxLines = if (title.any(Char::isWhitespace)) titleMaxLines else 1,
                             overflow = TextOverflow.Ellipsis,
                             style = if (titleMaxLines > 1) {
                                 MaterialTheme.typography.titleMedium
