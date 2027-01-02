@@ -24,7 +24,7 @@ const mk = (p) => {
   return d
 }
 process.on('exit', () => {
-  for (const d of scratch) rmSync(d, { recursive: true, force: true })
+  for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 const userData = mk('sb-queue-ud-')
 const project = realpathSync(mk('sb-queue-proj-'))
@@ -87,21 +87,20 @@ try {
   await editor.click()
   await win.keyboard.type('first message')
   await win.keyboard.press('Enter')
+  // The round button sends only while there is text; without it, it stops.
+  await win.getByRole('button', { name: 'Stop', exact: true }).waitFor({ timeout: 15_000 })
+  check('a round Stop button shows while running', true)
+  await editor.click()
+  await win.keyboard.type('queued message')
   const send = win.getByRole('button', { name: 'Steer', exact: true })
   await send.waitFor({ timeout: 15_000 })
   check('while running, the send button steers', true)
   const tooltip = await send.getAttribute('title')
   check('its tooltip names both keys', tooltip === 'Steer (Enter) · Queue (⌥Enter)', String(tooltip))
   check(
-    'a round Stop button shows while running',
-    (await win.getByRole('button', { name: 'Stop', exact: true }).count()) === 1,
-  )
-  check(
     'there is no separate Queue button',
     (await win.getByRole('button', { name: 'Queue', exact: true }).count()) === 0,
   )
-  await editor.click()
-  await win.keyboard.type('queued message')
   await win.keyboard.press('Alt+Enter')
   // The backend holds it: both messages show at once, and a second turn runs
   // after the first. Two turn completions in a row prove it was not steered.

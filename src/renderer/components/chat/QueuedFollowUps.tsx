@@ -115,7 +115,7 @@ function QueuedChip({
   return (
     <span
       data-queued-chip={messageId}
-      title={error ?? turn.failed ?? turn.text}
+      title={[error ?? turn.failed, turn.text].filter(Boolean).join('\n\n')}
       className={cn(
         'inline-flex min-w-0 items-center gap-[5px] rounded-[4px] bg-[var(--bg-tertiary)] pr-[2px] pl-[6px] text-[12px] text-[var(--text-secondary)]',
         expanded ? 'max-w-full py-[6px]' : 'h-[20px] max-w-[70%]',
