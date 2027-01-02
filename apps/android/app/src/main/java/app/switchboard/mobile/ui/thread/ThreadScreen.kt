@@ -2642,7 +2642,7 @@ private fun imageSampleSize(width: Int, height: Int, maxDimension: Int): Int {
 }
 
 @Composable
-private fun TextRow(
+internal fun TextRow(
     row: ThreadRowPresentation.Text,
     onMessageActions: (MessageTarget) -> Unit = {},
     onFollowUp: (String) -> Unit = {},
@@ -2650,6 +2650,8 @@ private fun TextRow(
     var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
     var durationVisible by rememberSaveable(row.key) { mutableStateOf(false) }
     val reasoning = row.kind == ThreadRowKind.REASONING
+    // Show more only when the collapsed text really hides something.
+    var clipped by rememberSaveable(row.key) { mutableStateOf(false) }
     // <agent_digest> status tags drive the conversation-list preview
     // (see BrowseScreen.kt), not the transcript - stripped here the
     // same way the desktop MessageBubble strips them. streaming =
@@ -2658,7 +2660,7 @@ private fun TextRow(
     // Codex's follow-up directives never show as text: the newest reply
     // draws them as chips below (ThreadPresenter.withFollowUps).
     val shown = remember(row.source.text, row.source.done, row.kind) {
-        if (reasoning) return@remember row.source.text
+        if (reasoning) return@remember row.source.text.trim()
         val text = AgentDigest.stripDigest(row.source.text, streaming = !row.source.done)
         if (row.kind == ThreadRowKind.ASSISTANT) CodexDirectives.extractFollowUps(text).text else text
     }
@@ -2695,11 +2697,12 @@ private fun TextRow(
         SelectableMessage(hold) {
             if (reasoning) {
                 Text(
-                    text = row.source.text,
+                    text = shown,
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic,
                     maxLines = if (!expanded) 4 else Int.MAX_VALUE,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) clipped = it.hasVisualOverflow },
                     modifier = Modifier.selectableWords(),
                 )
             } else {
@@ -2709,7 +2712,7 @@ private fun TextRow(
         if (row.followUps.isNotEmpty()) {
             FollowUpChips(row.followUps, onFollowUp)
         }
-        if (reasoning) {
+        if (reasoning && clipped) {
             TextButton(
                 onClick = { expanded = !expanded },
                 modifier = Modifier.heightIn(min = 48.dp),

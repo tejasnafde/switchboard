@@ -12,7 +12,6 @@ import * as Notifications from 'expo-notifications'
 import { initPushWhenPaired } from './src/stores/push'
 import { threadRouteFromPush, type ThreadRoute } from './src/lib/push-route'
 import { appLinkRoute } from './src/lib/deep-link'
-import DevGalleryScreen from './src/screens/DevGalleryScreen'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
@@ -27,20 +26,10 @@ import { installAppLog } from './src/lib/app-log'
 import { trackAppLaunched } from './src/lib/analytics'
 import { UpdateBanner } from './src/components/UpdateBanner'
 import ConnectionsScreen from './src/screens/ConnectionsScreen'
-import PairScreen from './src/screens/PairScreen'
-import ProjectsScreen from './src/screens/ProjectsScreen'
-import ConversationsScreen from './src/screens/ConversationsScreen'
-import ThreadScreen from './src/screens/ThreadScreen'
-import NewSessionScreen from './src/screens/NewSessionScreen'
-import ReviewsScreen from './src/screens/ReviewsScreen'
-import PullRequestScreen from './src/screens/PullRequestScreen'
-import MessageSearchScreen from './src/screens/MessageSearchScreen'
 import { MessageSearchButton } from './src/components/MessageSearchButton'
 import type { PrDetail, PrRef } from '@shared/pull-requests'
-import SignInScreen from './src/screens/SignInScreen'
-import SettingsScreen from './src/screens/SettingsScreen'
-import UsageScreen from './src/screens/UsageScreen'
 import { DemoBadge, withDemoStrip } from './src/components/DemoStrip'
+import { lazyScreen, preloadScreens } from './src/lib/lazy-screen'
 import { isDemoConnection } from '@shared/phone-demo/phone-demo'
 
 // As soon as the app loads, so Settings > App log holds the first connection events.
@@ -86,15 +75,27 @@ export type RootStackParamList = {
 
 const Stack = createNativeStackNavigator<RootStackParamList>()
 
-// Every screen under a connection carries the demo strip when that connection
-// is the demo. A new chat needs a real machine.
-const DemoProjectsScreen = withDemoStrip(ProjectsScreen)
-const DemoReviewsScreen = withDemoStrip(ReviewsScreen)
-const DemoPullRequestScreen = withDemoStrip(PullRequestScreen)
-const DemoConversationsScreen = withDemoStrip(ConversationsScreen)
-const DemoThreadScreen = withDemoStrip(ThreadScreen)
-const DemoNewSessionScreen = withDemoStrip(NewSessionScreen, { notInDemo: true })
-const DemoMessageSearchScreen = withDemoStrip(MessageSearchScreen, { notInDemo: true })
+// Each screen's code loads when it first opens, or a moment after launch
+// (preloadScreens), so the machines list does not wait for it. Every screen
+// under a connection carries the demo strip when that connection is the demo.
+// A new chat needs a real machine.
+/* eslint-disable @typescript-eslint/no-require-imports */
+const screens = {
+  Thread: lazyScreen(() => withDemoStrip(require('./src/screens/ThreadScreen').default)),
+  Projects: lazyScreen(() => withDemoStrip(require('./src/screens/ProjectsScreen').default)),
+  Conversations: lazyScreen(() => withDemoStrip(require('./src/screens/ConversationsScreen').default)),
+  Reviews: lazyScreen(() => withDemoStrip(require('./src/screens/ReviewsScreen').default)),
+  PullRequest: lazyScreen(() => withDemoStrip(require('./src/screens/PullRequestScreen').default)),
+  NewSession: lazyScreen(() => withDemoStrip(require('./src/screens/NewSessionScreen').default, { notInDemo: true })),
+  MessageSearch: lazyScreen(() =>
+    withDemoStrip(require('./src/screens/MessageSearchScreen').default, { notInDemo: true }),
+  ),
+  Settings: lazyScreen(() => require('./src/screens/SettingsScreen').default),
+  Usage: lazyScreen(() => require('./src/screens/UsageScreen').default),
+  Pair: lazyScreen(() => require('./src/screens/PairScreen').default),
+  SignIn: lazyScreen(() => require('./src/screens/SignInScreen').default),
+}
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 /** The DEMO badge in the header of the demo's own machine screens. */
 function demoBadge(connectionId: string) {
@@ -208,6 +209,7 @@ export default function App() {
   useEffect(() => installLifecycleReconnect(), [])
   useEffect(() => installNetworkWatch(), [])
   useEffect(() => initPushWhenPaired(), [])
+  useEffect(() => (fontsLoaded ? preloadScreens(Object.values(screens)) : undefined), [fontsLoaded])
 
   // Tapping a notification opens the thread it came from.
   //
@@ -249,17 +251,21 @@ export default function App() {
           }}
         >
           <Stack.Screen name="Connections" component={ConnectionsScreen} options={{ title: 'Switchboard' }} />
-          <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
-          <Stack.Screen name="Usage" component={UsageScreen} options={{ title: 'Usage' }} />
+          <Stack.Screen name="Settings" getComponent={screens.Settings} options={{ title: 'Settings' }} />
+          <Stack.Screen name="Usage" getComponent={screens.Usage} options={{ title: 'Usage' }} />
           <Stack.Screen
             name="SignIn"
-            component={SignInScreen}
+            getComponent={screens.SignIn}
             options={{ title: 'Google account', presentation: 'modal' }}
           />
-          <Stack.Screen name="Pair" component={PairScreen} options={{ title: 'Pair backend', presentation: 'modal' }} />
+          <Stack.Screen
+            name="Pair"
+            getComponent={screens.Pair}
+            options={{ title: 'Pair backend', presentation: 'modal' }}
+          />
           <Stack.Screen
             name="Projects"
-            component={DemoProjectsScreen}
+            getComponent={screens.Projects}
             options={({ route, navigation }) => ({
               title: route.params.label,
               animation: route.params.viaTab ? 'none' : 'default',
@@ -270,32 +276,37 @@ export default function App() {
           />
           <Stack.Screen
             name="Reviews"
-            component={DemoReviewsScreen}
+            getComponent={screens.Reviews}
             options={({ route }) => ({ title: 'Reviews', animation: 'none', ...demoBadge(route.params.connectionId) })}
           />
           <Stack.Screen
             name="PullRequest"
-            component={DemoPullRequestScreen}
+            getComponent={screens.PullRequest}
             options={{ title: 'Pull request', headerBackTitle: 'Reviews' }}
           />
           <Stack.Screen
             name="Conversations"
-            component={DemoConversationsScreen}
+            getComponent={screens.Conversations}
             options={({ route }) => ({ title: route.params.projectName })}
           />
           <Stack.Screen
             name="Thread"
-            component={DemoThreadScreen}
+            getComponent={screens.Thread}
             options={({ route }) => ({ title: route.params.title })}
           />
-          <Stack.Screen name="MessageSearch" component={DemoMessageSearchScreen} options={{ title: 'Search chats' }} />
+          <Stack.Screen name="MessageSearch" getComponent={screens.MessageSearch} options={{ title: 'Search chats' }} />
           <Stack.Screen
             name="NewSession"
-            component={DemoNewSessionScreen}
+            getComponent={screens.NewSession}
             options={{ title: 'New session', presentation: 'modal' }}
           />
           {__DEV__ && (
-            <Stack.Screen name="DevGallery" component={DevGalleryScreen} options={{ title: 'Component gallery' }} />
+            <Stack.Screen
+              name="DevGallery"
+              // eslint-disable-next-line @typescript-eslint/no-require-imports
+              getComponent={() => require('./src/screens/DevGalleryScreen').default}
+              options={{ title: 'Component gallery' }}
+            />
           )}
         </Stack.Navigator>
       </NavigationContainer>

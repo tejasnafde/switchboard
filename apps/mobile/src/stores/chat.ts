@@ -10,7 +10,7 @@ import { isQuietFileDiff } from '@shared/file-diff-storage'
 import type { ChatMessage } from '@shared/types'
 import type { LoadedSession } from '../lib/api'
 import { create } from 'zustand'
-import { persist, createJSONStorage } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createDebouncedStorage } from '../lib/debounced-storage'
 import type {
@@ -865,7 +865,10 @@ export function threadActivity(s: Pick<ChatState, 'threads' | 'pending' | 'limit
  * Debounced so a streaming turn does not serialize the whole thread map 20
  * times a second on the JS thread while the feed is trying to render.
  */
-const cacheStorage = createDebouncedStorage(AsyncStorage)
+const cacheStorage = createDebouncedStorage<Pick<ChatState, 'threads'>>(AsyncStorage)
+
+/** Write the feeds now. The app is about to be suspended. */
+export const flushChatCache = (): Promise<void> => cacheStorage.flush()
 
 let resolveCache: () => void = () => undefined
 /** Dialling before this can seed a thread only for the rehydrate to land after
@@ -1070,11 +1073,11 @@ export const useChatStore = create<ChatState>()(
     }),
     {
       name: 'sb-chat-cache',
-      storage: createJSONStorage(() => cacheStorage),
+      storage: cacheStorage,
       // 1: history user rows are split into synthetic rows (splitLegacyCachedItems).
       version: 1,
       migrate: (persisted, version) => {
-        const state = persisted as { threads?: Record<string, ThreadState> }
+        const state = persisted as Pick<ChatState, 'threads'>
         if (version >= 1 || !state?.threads) return state
         return {
           threads: Object.fromEntries(

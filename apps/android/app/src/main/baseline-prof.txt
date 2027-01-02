@@ -1,0 +1,12 @@
+# Code ART compiles when the app is installed instead of on first use. Compose
+# and AndroidX bring their own profiles; the app, Kotlin and the socket did not.
+HSPLapp/switchboard/mobile/**->**(**)**
+Lapp/switchboard/mobile/**;
+HSPLkotlin/**->**(**)**
+Lkotlin/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;

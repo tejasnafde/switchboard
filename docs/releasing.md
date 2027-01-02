@@ -118,10 +118,12 @@ install the version that `android.ndkVersion` pins with `sdkmanager`. Today
 every bundled library (ML Kit, CameraX, AndroidX) ships already stripped, so
 there is nothing to extract and Play's native symbols warning stays. The job
 fails when a library in the AAB has a `.symtab` but no matching `.sym` file.
-R8 is off (`isMinifyEnabled = false`), so there is no
-`mapping.txt` and Play's deobfuscation warning stays: it is informational
-while the code is not obfuscated. Once R8 is turned on, the job uploads
-`mapping.txt` with the AAB.
+R8 is on for the release build type (`isMinifyEnabled = true`) with
+`-dontobfuscate`: it drops unused code and optimises the rest, and keeps every
+name, so crash reports and the App log read as before. The job uploads its
+`mapping.txt` with the AAB. Debug builds and unit tests do not run R8, so open
+the main screens of a release build on a phone before you promote it.
+`app/src/main/baseline-prof.txt` lists the code ART compiles at install.
 
 The release build allows plain `ws://` only to loopback (`localhost`,
 `127.0.0.1`, `::1`), in `res/xml/network_security_config.xml` and in

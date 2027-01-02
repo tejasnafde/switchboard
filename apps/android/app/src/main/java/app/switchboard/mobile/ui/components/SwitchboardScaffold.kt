@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.switchboard.mobile.ui.theme.SwitchboardDimensions
+import java.text.BreakIterator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,7 +73,8 @@ fun SwitchboardScaffold(
                             modifier = Modifier
                                 .semantics { heading() }
                                 .alpha(if (titleDimmed) DIMMED_TITLE_ALPHA else 1f),
-                            maxLines = titleMaxLines,
+                            // One long word would break in the middle on a second line.
+                            maxLines = if (remember(title) { canWrap(title) }) titleMaxLines else 1,
                             overflow = TextOverflow.Ellipsis,
                             style = if (titleMaxLines > 1) {
                                 MaterialTheme.typography.titleMedium
@@ -128,3 +131,10 @@ private const val DIMMED_TITLE_ALPHA = 0.55f
 /** Room for a two-line title and its subtitle: 64 dp plus a line, and more when the user's text is larger. */
 @Composable
 private fun tallTopBar(): Dp = (86 * LocalDensity.current.fontScale.coerceIn(1f, 2f)).dp
+
+/** True when [text] has a line break opportunity before its end. Chinese and Japanese have them without spaces. */
+internal fun canWrap(text: String): Boolean {
+    val breaks = BreakIterator.getLineInstance()
+    breaks.setText(text)
+    return breaks.next().let { it != BreakIterator.DONE && it < text.length }
+}

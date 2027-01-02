@@ -1,0 +1,72 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-launch-speed",
+  "summary": "The phone apps do less at launch and while an agent writes. Android's release build runs R8 without renaming (unused code is dropped, names stay) and ships a baseline profile for the app, Kotlin and OkHttp. The Expo app imports only the machines list at launch and loads the other screens one by one afterwards, serializes its chat cache at most every 2 s and when it goes to the background, and checks every socket when the network type changes or comes back. On both phones Show more on thinking text shows only when text is hidden, and a one-word chat title on Android stays on one line.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "Phone launch, storage and socket work; the desktop loads its chats from SQLite and is not changed."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/App.tsx",
+        "apps/mobile/src/lib/lazy-screen.ts",
+        "apps/mobile/src/lib/debounced-storage.ts",
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/stores/connections.ts",
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/lib/__tests__/lazy-screen.test.ts",
+        "apps/mobile/src/lib/__tests__/debounced-storage.test.ts",
+        "apps/mobile/src/stores/__tests__/network-route.test.ts",
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/build.gradle.kts",
+        "apps/android/app/proguard-rules.pro",
+        "apps/android/app/src/main/baseline-prof.txt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/SwitchboardScaffold.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ReasoningRowRenderTest.kt"
+      ],
+      "reason": "Android already checks its sockets on a network change and writes its chat cache per chat on a background thread."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No message, channel or capability changes."
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/__tests__/debounced-storage.test.ts"
+      ],
+      "reason": "The saved chat cache keeps its key, version and JSON shape; only when it is written changes."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "docs/releasing.md",
+        "CHANGELOG.md"
+      ],
+      "reason": "The Expo part is JavaScript only and ships over the air. Android needs a new release; the workflow already uploads the R8 mapping."
+    }
+  },
+  "verification": {
+    "automated": [
+      "apps/mobile jest: lazy-screen, debounced-storage, network-route and feed-items tests.",
+      "Android ReasoningRowRenderTest (Robolectric): a short thought with blank lines has no Show more, a long one opens and closes."
+    ],
+    "hardware": [
+      "Samsung Galaxy M30s (Android 11), minified release build against a made-up backend with 8 projects and 240 chats. Right after an install (16 launches each): machines list drawn in 786 ms before, 423 ms after (median). After repeated use (15 launches each): first frame 458 ms before, 379 ms after. APK 39.4 MB before, 27.8 MB after.",
+      "Same phone, minified build: saved pairing, reconnect after a backend restart, a 200-message chat, a picture in a reply, math, diagram, chart, table, holding a word, a picture and a diagram, quoting the picture and the diagram, details, settings, Google account, new session, message search, Reviews and text shared into the app all work with no crash. The QR scanner opens the camera and runs its model."
+    ],
+    "notExercised": [
+      "The iPhone part was not run on a device or timed.",
+      "Android: reading a real QR code, push notifications, Google sign-in, sending to a signed-in agent, and Show more on a phone, in the minified build."
+    ]
+  }
+}

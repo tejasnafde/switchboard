@@ -74,9 +74,9 @@ android {
             // Symbol tables of the bundled native libraries (ML Kit, CameraX) go
             // into the AAB's BUNDLE-METADATA, where Play reads them for crash reports.
             ndk.debugSymbolLevel = "SYMBOL_TABLE"
-            // With R8 off there is no mapping.txt; mobile-release.yml uploads one
-            // when R8 is turned on.
-            isMinifyEnabled = false
+            // R8 drops unused code and optimises the rest. Names are kept
+            // (proguard-rules.pro), so logs and crash reports stay readable.
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

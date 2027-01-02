@@ -59,6 +59,14 @@ export function UserMessageText({ text, pillsMeta }: { text: string; pillsMeta?:
   )
 }
 
+const REASONING_CLAMP_LINES = 3
+/**
+ * Whether the clamp hides anything, so Show more has something to show.
+ * ponytail: counts characters for the narrowest phone; a text just over the
+ * limit still gets the button. Measure the layout if that bothers anyone.
+ */
+const reasoningIsLong = (text: string): boolean => text.length > 110 || text.split('\n').length > REASONING_CLAMP_LINES
+
 export const TextItem = memo(function TextItem({
   item,
   onLongPress,
@@ -91,14 +99,18 @@ export const TextItem = memo(function TextItem({
   const durationVisible = item.done && item.durationMs != null && (durationShown || showsTurnDuration(item.durationMs))
 
   if (item.stream === 'reasoning') {
+    const text = item.text.trim()
+    const long = reasoningIsLong(text)
     return (
       <View style={styles.itemBlock}>
-        <Text style={styles.reasoningText} numberOfLines={expanded ? undefined : 3}>
-          {item.text}
+        <Text style={styles.reasoningText} numberOfLines={long && !expanded ? REASONING_CLAMP_LINES : undefined}>
+          {text}
         </Text>
-        <Pressable onPress={() => setExpanded((v) => !v)}>
-          <Text style={styles.toggleText}>{expanded ? 'Show less' : 'Show more'}</Text>
-        </Pressable>
+        {long && (
+          <Pressable onPress={() => setExpanded((v) => !v)}>
+            <Text style={styles.toggleText}>{expanded ? 'Show less' : 'Show more'}</Text>
+          </Pressable>
+        )}
       </View>
     )
   }
